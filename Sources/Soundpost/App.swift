@@ -30,7 +30,21 @@ import SwiftUI
     } catch { issue = "Check Soundpost in System Settings → Login Items." }
     startAtLogin = SMAppService.mainApp.status == .enabled
   }
-  func applicationDidFinishLaunching(_ notification: Notification) { connect() }
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    // The standalone app waits for old hosts to exit. No polling, priority
+    // negotiation or request to stop another app's playback.
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(previousHostExited(_:)),
+      name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+    connect()
+  }
+  @objc private func previousHostExited(_ event: Notification) {
+    guard runtime == nil,
+      let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+      let id = app.bundleIdentifier, ["com.ethansk.LumaBeat", "com.ethansk.HeyChat"].contains(id)
+    else { return }
+    connect()
+  }
   func connect() {
     guard runtime == nil else { return }
     // Older builds predate the exclusive playback lock.
@@ -62,7 +76,7 @@ import SwiftUI
       issue = nil
       running = true
     } catch PlaybackHost.Fault.busy {
-      issue = "Another app still controls playback. Update the older app, then try again."
+      issue = "Another app still controls playback. Soundpost will try again when the older app quits."
     } catch { issue = "Couldn’t open the local connection. Check access to Application Support." }
   }
   func save(replies: Bool? = nil, amount: Int? = nil, clients: Bool? = nil) {
