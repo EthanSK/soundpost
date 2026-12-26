@@ -44,6 +44,11 @@ extension ReplyPlaybackEngine {
     updateWatching(watching)
     spotifyCheck = next.probe
     for key in [AudioSource.music, .replies] where next.delays[key] != delays[key] {
+      if key == .music && next.delays[key] != nil && delays[key] == nil && !duck.enabled
+        && handoffs.blocked
+      {
+        handoffs = SpotifyHandoffs()
+      }
       bypass[key] = nil
       failures.remove(key)
       remove(key, "delay changed")
@@ -78,9 +83,14 @@ extension ReplyPlaybackEngine {
       if let reason = bypass[source] { health[prefix + "DelayBypass"] = reason }
     }
     let reply = taps[.replies]
-    let valid = call && voiceAccess && recheckingSince == nil && reply?.metering == true
+    let valid =
+      call && reply?.heard == true && voiceAccess && recheckingSince == nil
+      && reply?.metering == true
     let speaking =
       valid && reply?.reply?.isSpeaking(at: DispatchTime.now().uptimeNanoseconds) == true
+    health["relayed"] = taps.compactMap { key, tap in
+      enabled.contains(key) && tap.output != nil ? key.bundle : nil
+    }
     health["repliesTap"] = valid
     health["musicTaps"] = taps.keys.filter { enabled.contains($0) && $0 != .replies }.map(\.bundle)
     if !voiceAccess && enabled.contains(.replies) {

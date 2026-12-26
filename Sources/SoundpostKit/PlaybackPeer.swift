@@ -79,6 +79,7 @@ struct PlaybackPeer: Equatable {
     guard SecCodeCopyPath(code, [], &location) == errSecSuccess, let url = location as URL? else {
       return nil
     }
+    if url.lastPathComponent == "soundpostctl" { return "soundpostctl (any local script)" }
     var app = URL(fileURLWithPath: "/")
     for part in url.pathComponents.dropFirst() {
       app.appendPathComponent(part)

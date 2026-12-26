@@ -4,7 +4,6 @@ let package = Package(
     name: "Soundpost", platforms: [.macOS(.v15)],
     products: [
         .library(name: "SoundpostClient", targets: ["SoundpostClient"]),
-        .library(name: "SoundpostKit", targets: ["SoundpostKit"]),
         .executable(name: "Soundpost", targets: ["Soundpost"]),
         .executable(name: "soundpostctl", targets: ["soundpostctl"])
     ],

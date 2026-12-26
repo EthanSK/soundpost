@@ -29,7 +29,7 @@ final class PlaybackRecoveryTests: XCTestCase {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let file = directory.appendingPathComponent("playback-apps.json")
+    let file = directory.appendingPathComponent("soundpost-access.json")
     let peer = PlaybackPeer(rule: "fixture", name: "Example", team: "EXAMPLETEAM")
     let invalid =
       #"{"version":1,"apps":[{"name":"Example","rule":"fixture","team":"EXAMPLETEAM","asked":["lowerSpotify","lowerSpotify"],"choices":{"lowerSpotify":false}}]}"#

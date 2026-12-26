@@ -21,6 +21,10 @@ For Codex replies, allow Accessibility so Soundpost can check live Voice control
 
 If an older app already owns playback, Soundpost waits for you to retry. Update the older app to a client build and quit its old process after playback is idle. No forced takeover. Settings from other apps are left intact. Enable the desired options in Soundpost when switching.
 
+## Using the client in another app
+
+The [no-sale terms](LICENSE) apply to the client and examples too. Check those terms before distributing an app with this code. For an independent implementation, use the [local protocol](PROTOCOL.md). Approving the command line tool lets other local scripts invoke its approved actions. Give it only the access you intend.
+
 ## Try a client
 
 ```sh
@@ -61,6 +65,6 @@ Reply detection is approximate. It checks for an active call and about 100 ms of
 
 Spotify must be playing locally on a compatible output. A missing route, competing old host, unavailable app or unapproved action can leave an effect unavailable. Music continues normally. Dips expire automatically and never change the Spotify volume slider. The deeper of two overlapping reductions wins.
 
-Run `swift test` for offline tests with synthetic samples and a temporary socket. Run `./scripts/preview.mjs` with Node 22+ for the live-reloading website. For hardware acceptance, explicitly opt in on a test Mac and verify the intended player, a second app, an output switch, revocation and normal sound after quitting.
+Run `swift test` and `./scripts/test-service.sh` for offline tests with synthetic samples and a temporary socket. Run `./scripts/preview.mjs` with Node 22+ for the live-reloading website. For hardware acceptance, explicitly opt in on a test Mac and verify the intended player, a second app, an output switch, revocation and normal sound after quitting.
 
 By Ethan S-K. [Source-available under the No-Sale Terms 1.1](LICENSING.md).

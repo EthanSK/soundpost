@@ -6,12 +6,17 @@ enum Voice {
     private var owner: pid_t?
     private var confirmedAt: Double = 0
     var active: Bool { owner != nil }
-    var readAgain: Bool { false }
+    private(set) var readAgain = false
     func keepConnection(at now: Double) -> Bool {
-      active && now >= confirmedAt && now - confirmedAt < 0.75
+      active && now >= confirmedAt && now - confirmedAt < 3
     }
     mutating func observe(_ proof: Check, access: Bool) -> Bool {
       let previous = owner
+      let retry =
+        !readAgain && proof.evidence == .absent && access && active && owner == proof.pid
+        && keepConnection(at: proof.at)
+      readAgain = retry
+      if retry { return false }
       if access && proof.evidence.live {
         owner = proof.pid
         confirmedAt = proof.at

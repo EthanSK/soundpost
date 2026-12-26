@@ -13,12 +13,12 @@ The runtime verifies the kernel's peer identity and signing requirement. Scripts
 | Request | Access and result |
 | --- | --- |
 | `{"v":1,"op":"status"}` | Ask about a Spotify dip. Ready means it can start immediately. The response includes control limits when approved. |
-| `{"v":1,"op":"dip","db":5}` | Lower Spotify briefly. Optional integer db 1–12, attackMs 5–250, holdMs 0–3000, releaseMs 50–3000. Omit fields to inherit the runtime defaults. |
+| `{"v":1,"op":"dip","db":5}` | Lower Spotify briefly. Repeating the request extends the dip. Optional integer db 1–12, attackMs 5–250, holdMs 0–3000, releaseMs 50–3000. Omit fields to inherit the runtime defaults. |
 | `{"v":1,"op":"cancel"}` | Fade out only your own dip. |
 | `{"v":1,"op":"levels","app":"com.apple.Music","id":"song"}` | Read three normalised bands. Events are levels with low, mid and high, or quiet during inactivity. Excludes Codex and protected audio helpers. |
 | `{"v":1,"op":"activity","id":"voice"}` | Read a Codex reply signal. Activity events have call, available (a usable reply signal), speaking and at (seconds of system uptime). Discard stale events. The Spotify fade lasts longer than the speech signal. |
 | `{"v":1,"op":"settings"}` | Read the automatic reply reduction. With the separate settings permission, optional enabled (boolean) and db (integer 3–24) update it. This cannot grant access to any client. |
-| `{"v":1,"op":"mix","id":"lights","players":["com.spotify.client"],"replies":true}` | Advanced permission for live bands, reply activity and playback effects. A mix event can carry bands keyed by bundle ID, timing health, ducking or volume updates. For each band array use low, mid, high and age in milliseconds. |
+| `{"v":1,"op":"mix","id":"lights","players":["com.spotify.client"],"replies":true}` | Advanced permission for live bands and playback effects. Including replies also requires separate reply activity permission. A mix event can carry bands keyed by bundle ID, timing health, ducking or volume updates. For each band array use low, mid, high and age in milliseconds. |
 | `{"v":1,"op":"stop","id":"song"}` | End the named subscription. |
 
 A mix may request spotifyDelay and spotifyDelayMs (1–2400), codexDelay and codexDelayMs (20–1000), codexBoostDb (0–12) and codexBoostAlways (also outside calls). Effects require the corresponding source. Request up to 20 player bundle IDs. Identical mixes can coexist. Different mixes return busy until the incompatible request ends. Use levels for independent subscriptions. No client has priority. No hook accepts arbitrary code, audio data, file paths or process IDs.
@@ -27,4 +27,4 @@ A mix may request spotifyDelay and spotifyDelayMs (1–2400), codexDelay and cod
 
 Treat off, denied, approval, invalid, busy, unavailable, idle, connecting, a timeout or a closed socket as a skipped action. Never replay a late dip. A successful request acknowledges acceptance, not that a listener heard the effect. On ended, stop consuming that subscription. Ignore unknown event fields. Clients that stop reading are disconnected. Eight connections are available across apps, up to three per app. Request limits are shared per app. Ordinary requests replenish at ten per second, dips at two per second.
 
-Use one-shot `PlaybackClient` calls or retain a `PlaybackFeed` for bounded reconnection. A feed delivers connection status as well as events. Cancel it when the feature turns off. For custom integrations the command line client prints newline-delimited JSON and exits with 2 for a refused action, 1 for a missing connection, or 64 for invalid command syntax.
+Use one-shot `PlaybackClient` calls or retain a `PlaybackFeed` for reconnection with a capped retry interval. A feed delivers connection status as well as events. Cancel it when the feature turns off. For custom integrations the command line client prints newline-delimited JSON and exits with 2 for a refused action, 1 for a missing connection, or 64 for invalid command syntax.

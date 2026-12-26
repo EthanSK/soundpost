@@ -93,10 +93,13 @@ public final class PlaybackClient {
     message["op"] = operation
     guard JSONSerialization.isValidJSONObject(message) else { throw Fault.noReply }
     let deadline = DispatchTime.now().uptimeNanoseconds + waitNs
+    var completed = false
+    defer { if !completed { interrupt() } }
     try write(JSONSerialization.data(withJSONObject: message))
     while true {
       let line = try next(until: deadline)
       if line["event"] != nil { continue }
+      completed = true
       return line
     }
   }

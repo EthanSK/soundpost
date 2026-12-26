@@ -5,6 +5,7 @@ import Foundation
 /// alive while needed. Cancellation interrupts a blocked read without a timer.
 public final class PlaybackFeed: @unchecked Sendable {
   private let lock = NSLock()
+  private let wake = DispatchSemaphore(value: 0)
   private var stopped = false
   private var connection: PlaybackClient?
   private let queue = DispatchQueue(label: "dev.soundpost.feed", qos: .userInitiated)
@@ -12,6 +13,7 @@ public final class PlaybackFeed: @unchecked Sendable {
   public init(operation: String, options: [String: Any], receive: @escaping ([String: Any]) -> Void)
   {
     precondition(["mix", "activity", "levels"].contains(operation))
+    let wake = self.wake
     let job = DispatchWorkItem { [weak self] in
       var attempts = 0
       while self?.cancelled == false {
@@ -31,7 +33,9 @@ public final class PlaybackFeed: @unchecked Sendable {
               receive(event)
               if event["event"] as? String == "ended" { break }
             }
-          } else if !(["approval", "off", "busy"].contains(result["state"] as? String ?? "")) {
+          } else if !(["approval", "off", "busy", "denied", "invalid"].contains(
+            result["state"] as? String ?? ""))
+          {
             return
           }
         } catch {
@@ -41,9 +45,8 @@ public final class PlaybackFeed: @unchecked Sendable {
         _ = self?.attach(nil)
         // A restarted service or a permission prompt can outlive a read.
         // Bound recovery while the service is down. Successful events reset the budget.
-        guard attempts < 6 else { receive(["state": "disconnected", "ok": false]); return }
-        attempts += 1
-        Thread.sleep(forTimeInterval: Double(min(8, 1 << (attempts - 1))))
+        attempts = min(5, attempts + 1)
+        if wake.wait(timeout: .now() + Double(1 << (attempts - 1))) == .success { return }
       }
     }
     work = job
@@ -60,6 +63,7 @@ public final class PlaybackFeed: @unchecked Sendable {
   public func cancel() {
     lock.withLock {
       stopped = true
+      wake.signal()
       connection?.interrupt()
       connection = nil
       work?.cancel()

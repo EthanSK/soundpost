@@ -23,8 +23,10 @@ public final class PlaybackService: @unchecked Sendable {
     let source: DispatchSourceRead
     var received = Data()
     var used: TimeInterval
+    var late = false
     var refusals = 0
     var streams = [String: AudioSource]()
+    var nextHeartbeat = 0.0
     var quiet = Set<String>()
     var hook: (String, PlaybackPermission)?
     var mix: Mix?
@@ -188,7 +190,7 @@ public final class PlaybackService: @unchecked Sendable {
     for rule in ending { board.endDip(.music, app: rule, releaseMs: 300) }
     if let dip = lowering, ending.contains(dip.rule) { lowering = nil }
     for c in connections {
-      if let (id, permission) = c.hook, let state = refusal(c.peer, permission) {
+      if let (id, permission) = c.hook, let state = hookRefusal(c, permission) {
         c.hook = nil
         c.mix = nil
         send(["id": id, "event": "ended", "state": state], to: c)
@@ -253,6 +255,7 @@ public final class PlaybackService: @unchecked Sendable {
       }
       checking += 1
       let current = generation
+      let opened = now
       vetting.async { [weak self, identify] in
         let peer = identify(fd)
         guard let self else {
@@ -265,13 +268,13 @@ public final class PlaybackService: @unchecked Sendable {
             Darwin.close(fd)
             return
           }
-          self.admit(fd, peer)
+          self.admit(fd, peer, opened: opened)
         }
       }
     }
   }
 
-  private func admit(_ fd: Int32, _ peer: PlaybackPeer?) {
+  private func admit(_ fd: Int32, _ peer: PlaybackPeer?, opened: Double) {
     guard let peer, connections.filter({ $0.peer.rule == peer.rule }).count < Self.connectionsPerApp
     else {
       write(
@@ -291,6 +294,12 @@ public final class PlaybackService: @unchecked Sendable {
     source.setCancelHandler { Darwin.close(fd) }
     connections.append(connection)
     source.resume()
+    // Ignore a dip that was queued during a slow signature check.
+    if (now - opened) * 1e9 > Double(DipLayer.patience) {
+      connection.late = true
+      read(connection)
+      connection.late = false
+    }
     guard housekeeping == nil else { return }
     let timer = DispatchSource.makeTimerSource(queue: queue)
     timer.schedule(deadline: .now() + 15, repeating: 15, leeway: .seconds(2))
@@ -343,6 +352,13 @@ public final class PlaybackService: @unchecked Sendable {
     close(connection)
   }
 
+  private func hookRefusal(_ c: Connection, _ permission: PlaybackPermission) -> String? {
+    if let problem = refusal(c.peer, permission) { return problem }
+    if permission == .playbackMix && c.mix?.sources.contains(.replies) == true {
+      return refusal(c.peer, .replyActivity)
+    }
+    return nil
+  }
   private func refusal(_ peer: PlaybackPeer, _ permission: PlaybackPermission) -> String? {
     guard enabled else { return "off" }
     switch apps.access(peer, permission) {
@@ -359,6 +375,12 @@ public final class PlaybackService: @unchecked Sendable {
       return reply(c, request.id, "unavailable", "storage")
     }
     defer { publish() }
+    if permission == .playbackMix && request.fields["replies"] as? Bool == true {
+      guard apps.note(c.peer, .replyActivity) else {
+        return reply(c, request.id, "unavailable", "storage")
+      }
+      if let state = refusal(c.peer, .replyActivity) { return reply(c, request.id, state) }
+    }
     if let state = refusal(c.peer, permission) { return reply(c, request.id, state) }
     if permission == .replySettings {
       do {
@@ -409,7 +431,7 @@ public final class PlaybackService: @unchecked Sendable {
         playing = status["playingThroughApp"] as? Bool ?? false
       }
       for c in connections {
-        guard let (id, permission) = c.hook, refusal(c.peer, permission) == nil else { continue }
+        guard let (id, permission) = c.hook, hookRefusal(c, permission) == nil else { continue }
         if permission == .replyActivity {
           guard let active = frame["speaking"] as? Bool, let call = frame["call"] as? Bool,
             let at = frame["at"] as? Double
@@ -419,10 +441,22 @@ public final class PlaybackService: @unchecked Sendable {
           if c.lastActivity == state && at - c.heardAt < 0.5 { continue }
           c.lastActivity = state
           c.heardAt = at
-          send(["id": id, "event": "activity", "speaking": active, "available": available, "call": call, "at": at], to: c)
+          send(
+            [
+              "id": id, "event": "activity", "speaking": active, "available": available,
+              "call": call, "at": at,
+            ], to: c)
         } else if permission == .playbackMix {
           var out = frame
           if c.mix?.sources.contains(.replies) != true {
+            if frame["volume"] != nil || frame["ducking"] != nil { continue }
+            if var health = out["health"] as? [String: Any] {
+              health = health.filter { !$0.key.hasPrefix("repl") && !$0.key.hasPrefix("codex") }
+              if let relayed = health["relayed"] as? [String] {
+                health["relayed"] = relayed.filter { $0 != AudioSource.replies.bundle }
+              }
+              out["health"] = health
+            }
             out.removeValue(forKey: "call")
             out.removeValue(forKey: "speaking")
             if var bands = out["bands"] as? [String: [Double]] {
@@ -509,6 +543,7 @@ public final class PlaybackService: @unchecked Sendable {
       let (state, reason) = Self.words(board.state(source))
       reply(connection, request.id, state, reason, ok: state == "ready", includeControls: true)
     case .dip:
+      guard !connection.late else { return reply(connection, request.id, "connecting") }
       switch board.dip(source, request.dip, app: peer.rule) {
       case .started:
         reply(connection, request.id, "dipping", ok: true)
@@ -612,7 +647,10 @@ public final class PlaybackService: @unchecked Sendable {
               "id": id, "event": "levels", "low": rounded(reading[0]), "mid": rounded(reading[1]),
               "high": rounded(reading[2]),
             ], to: connection)
-        } else if now - (heard[source] ?? 0) > 0.5, connection.quiet.insert(id).inserted {
+        } else if now - (heard[source] ?? 0) > 0.5,
+          connection.quiet.insert(id).inserted || now >= connection.nextHeartbeat
+        {
+          connection.nextHeartbeat = now + 25
           let (state, reason) = Self.words(board.state(source))
           var fields: [String: Any] = ["id": id, "event": "quiet", "state": state]
           if !reason.isEmpty { fields["reason"] = reason }

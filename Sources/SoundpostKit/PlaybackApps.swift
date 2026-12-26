@@ -45,7 +45,7 @@ struct PlaybackApps {
   private(set) var unreadable = false
 
   init(directory: URL, team: String) {
-    file = directory.appendingPathComponent("playback-apps.json")
+    file = directory.appendingPathComponent("soundpost-access.json")
     self.team = team
     do {
       let data = try Data(contentsOf: file)

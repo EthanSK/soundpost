@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SoundpostKit
 import SwiftUI
 
@@ -18,9 +19,38 @@ import SwiftUI
   @Published var running = false
   private(set) var runtime: SoundpostRuntime?
 
+  @Published var startAtLogin = SMAppService.mainApp.status == .enabled
+  func login(_ on: Bool) {
+    do {
+      if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+      if SMAppService.mainApp.status == .requiresApproval {
+        SMAppService.openSystemSettingsLoginItems()
+      }
+      issue = nil
+    } catch { issue = "Check Soundpost in System Settings → Login Items." }
+    startAtLogin = SMAppService.mainApp.status == .enabled
+  }
   func applicationDidFinishLaunching(_ notification: Notification) { connect() }
   func connect() {
     guard runtime == nil else { return }
+    // Older builds predate the exclusive playback lock.
+    let id = "com.ethansk.LumaBeat"
+    let paths = ["Lights Action", "Light Cue", "Mic Light"].map {
+      URL(fileURLWithPath: "/Applications/" + $0 + ".app")
+    }
+    let candidates =
+      paths
+      + NSRunningApplication.runningApplications(withBundleIdentifier: id).compactMap(\.bundleURL)
+      + [NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)].compactMap { $0 }
+    for url in Set(candidates) {
+      if let bundle = Bundle(url: url), bundle.bundleIdentifier == id,
+        bundle.object(forInfoDictionaryKey: "ReplyPlaybackHostProtocol") == nil
+          && bundle.object(forInfoDictionaryKey: "SoundpostClientProtocol") == nil
+      {
+        issue = "Update Lights Action before starting Soundpost to avoid playing audio twice."
+        return
+      }
+    }
     do {
       let owner = try SoundpostRuntime()
       runtime = owner
@@ -73,6 +103,7 @@ struct Panel: View {
         Text(issue).fixedSize(horizontal: false, vertical: true).foregroundStyle(.orange)
         if !model.running { Button("Try again", action: model.connect) }
       }
+      Toggle("Open at login", isOn: Binding(get: { model.startAtLogin }, set: model.login))
       if model.running {
         Divider()
         Toggle(

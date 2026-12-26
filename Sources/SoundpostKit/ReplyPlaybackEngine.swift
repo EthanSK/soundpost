@@ -177,9 +177,10 @@ public class ReplyPlaybackEngine {
         nextScan = 0
       }
     }
-    if relay && eligible && live && taps[.music] != nil && spotify == nil && bypass[.music] == nil {
-      remove(.music)
-      nextScan = 0
+    if relay && eligible && live && taps[.music]?.heard == true && spotify == nil
+      && bypass[.music] == nil
+    {
+      promote(.music, "reply relay")
     }
     guard duck.enabled else { return }
     let state: String
@@ -428,11 +429,25 @@ public class ReplyPlaybackEngine {
     }
     return callUntil > clock()
   }
+  // A passive tap must prove that this exact source is audible before any
+  // muted tap replaces it. Never reuse evidence across a process or route change.
+  private var verified = [AudioSource: [AudioOwner]]()
+  private func promote(_ key: AudioSource, _ reason: String) {
+    guard let tap = taps[key], tap.output == nil, tap.heard else { return }
+    verified[key] = tap.owners
+    remove(key, reason)
+    nextScan = 0
+  }
   private func open(_ key: AudioSource, _ owners: [AudioOwner], probe: Bool, call: Bool) throws
     -> SourceTap?
   {
     let gain = boost.gain(for: key, call: call)
     let ms = key == .replies && !call ? 0 : delays[key] ?? 0
+    let ducks = key == .music && duck.canStartRelay(call: call, probe: probe)
+    let switching = ms > 0 || gain > 0 || ducks || (key == .music && keepsSpotify)
+    if switching && bypass[key] == nil && verified.removeValue(forKey: key) != owners {
+      return try SourceTap(key, owners, spotifyCheck: probe, metering: key != .replies || call)
+    }
     if key == .music && ms == 0 && !probe && apps.begin(at: ProcessInfo.processInfo.systemUptime) {
       do { return try SourceTap(key, owners, ducking: true) } catch SourceTap.CaptureError.changed {
         throw SourceTap.CaptureError.changed
@@ -440,7 +455,6 @@ public class ReplyPlaybackEngine {
         apps.fail("format")
       } catch { apps.fail("start") }
     }
-    let ducks = key == .music && duck.canStartRelay(call: call, probe: probe)
     if key == .music && (ms > 0 || ducks) && bypass[key] == nil {
       if !handoffs.begin(at: ProcessInfo.processInfo.systemUptime) { bypass[key] = "unstable" }
     }
@@ -598,8 +612,12 @@ public class ReplyPlaybackEngine {
       } else if (tap.output != nil) != replace
         || (replace && tap.output?.buffer.milliseconds != delay)
       {
-        remove(.replies, "playback changed")
-        nextScan = 0
+        if tap.output == nil {
+          promote(.replies, "playback changed")
+        } else {
+          remove(.replies, "playback changed")
+          nextScan = 0
+        }
       } else if call && !tap.metering {
         guard
           confirmation?.permitsOpening(for: AudioSource.replies.app?.processIdentifier, at: now)
@@ -620,14 +638,12 @@ public class ReplyPlaybackEngine {
       if let route = taps[key]?.output, !route.healthy(now) { restoreDirect(key, "stream") }
     }
     finishRelease(now)
-    if !apps.heard && taps.values.contains(where: \.heard) { apps.sound() }
-    if keepsSpotify && apps.heard && delays[.music] == nil, let tap = taps[.music],
-      tap.output == nil
-    {
-      remove(.music)
-      nextScan = 0
+    if !apps.heard && taps[.music]?.heard == true { apps.sound() }
+    if (keepsSpotify && apps.heard || delays[.music] != nil) && bypass[.music] == nil {
+      promote(.music, "verified playback")
     }
     if now >= nextScan {
+      defer { verified.removeAll(keepingCapacity: true) }
       nextScan = now + Self.scanPeriod
       var watch = Set<AudioObjectID>()
       var sources = enabled
@@ -721,6 +737,10 @@ public class ReplyPlaybackEngine {
         scheduleSampling()
       }
       return
+    }
+    if enabled == [.replies] {
+      idleCadence(
+        !call && !boost.always && !duck.zeroDelay && apps.releaseAt == nil && !session.active)
     }
     publishReadings(at: now, call: call, continuing: ongoing)
   }
