@@ -16,7 +16,7 @@ The runtime verifies the kernel's peer identity and signing requirement. Scripts
 | `{"v":1,"op":"dip","db":5}` | Lower Spotify briefly. Optional integer db 1–12, attackMs 5–250, holdMs 0–3000, releaseMs 50–3000. Omit fields to inherit the runtime defaults. |
 | `{"v":1,"op":"cancel"}` | Fade out only your own dip. |
 | `{"v":1,"op":"levels","app":"com.apple.Music","id":"song"}` | Read three normalised bands. Events are levels with low, mid and high, or quiet during inactivity. Excludes Codex and protected audio helpers. |
-| `{"v":1,"op":"activity","id":"voice"}` | Read a Codex reply signal. Activity events have call, speaking and at (seconds of system uptime). Discard stale events. The Spotify fade lasts longer than the speech signal. |
+| `{"v":1,"op":"activity","id":"voice"}` | Read a Codex reply signal. Activity events have call, available (a usable reply signal), speaking and at (seconds of system uptime). Discard stale events. The Spotify fade lasts longer than the speech signal. |
 | `{"v":1,"op":"settings"}` | Read the automatic reply reduction. With the separate settings permission, optional enabled (boolean) and db (integer 3–24) update it. This cannot grant access to any client. |
 | `{"v":1,"op":"mix","id":"lights","players":["com.spotify.client"],"replies":true}` | Advanced permission for live bands, reply activity and playback effects. A mix event can carry bands keyed by bundle ID, timing health, ducking or volume updates. For each band array use low, mid, high and age in milliseconds. |
 | `{"v":1,"op":"stop","id":"song"}` | End the named subscription. |

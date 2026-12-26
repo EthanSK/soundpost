@@ -414,11 +414,12 @@ public final class PlaybackService: @unchecked Sendable {
           guard let active = frame["speaking"] as? Bool, let call = frame["call"] as? Bool,
             let at = frame["at"] as? Double
           else { continue }
-          let state = active ? 2 : call ? 1 : 0
+          let available = (frame["health"] as? [String: Any])?["repliesTap"] as? Bool == true
+          let state = active ? 3 : available ? 2 : call ? 1 : 0
           if c.lastActivity == state && at - c.heardAt < 0.5 { continue }
           c.lastActivity = state
           c.heardAt = at
-          send(["id": id, "event": "activity", "speaking": active, "call": call, "at": at], to: c)
+          send(["id": id, "event": "activity", "speaking": active, "available": available, "call": call, "at": at], to: c)
         } else if permission == .playbackMix {
           var out = frame
           if c.mix?.sources.contains(.replies) != true {

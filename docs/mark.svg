@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="t">
+  <title id="t">Soundpost</title>
+  <defs>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+    <radialGradient id="wood" gradientUnits="userSpaceOnUse" cx="430" cy="470" r="640">
+      <stop offset="0" stop-color="#c8662b"/><stop offset=".42" stop-color="#8c3518"/><stop offset="1" stop-color="#34100a"/>
+    </radialGradient>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(436 512) scale(270 370)">
+      <stop offset="0" stop-color="#ffc163" stop-opacity=".62"/><stop offset="1" stop-color="#ffc163" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="light" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffbe9"/><stop offset=".55" stop-color="#ffe6a6"/><stop offset="1" stop-color="#ffc257"/>
+    </linearGradient>
+    <linearGradient id="beam" gradientUnits="userSpaceOnUse" x1="436" y1="420" x2="700" y2="640">
+      <stop offset="0" stop-color="#ffe2a0" stop-opacity=".5"/><stop offset="1" stop-color="#ffcf7d" stop-opacity=".16"/>
+    </linearGradient>
+    <linearGradient id="post" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffe9b8"/><stop offset=".34" stop-color="#f3bf72"/><stop offset="1" stop-color="#8d4420"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a120a" stop-opacity=".55"/><stop offset=".3" stop-color="#3a120a" stop-opacity="0"/>
+      <stop offset=".74" stop-color="#3a120a" stop-opacity="0"/><stop offset="1" stop-color="#3a120a" stop-opacity=".6"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#wood)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+    <path d="M462 356L670 512V748L424 640Z" fill="url(#beam)"/>
+    <rect x="668" y="150" width="76" height="724" fill="url(#post)"/>
+    <path d="M668 512L744 569V806L668 748Z" fill="#fff0c4" opacity=".5"/>
+    <rect x="668" y="150" width="76" height="724" fill="url(#shade)"/>
+    <g fill="url(#light)">
+      <path transform="translate(256 222) scale(.9 .58)" d="M352 88C338-22 200-26 194 170C178 330 146 600 154 830C150 985 84 985 70 900L48 912C62 1024 200 1028 206 830C222 670 256 400 246 170C248 15 318 15 330 95Z"/>
+      <circle cx="557" cy="282" r="33"/><circle cx="315" cy="740" r="42"/>
+      <path d="M408 501L382 514L406 527ZM465 499L491 512L464 525Z"/>
+    </g>
+    <path d="M90 90H934V214Q512 106 90 214Z" fill="#2c0d08"/>
+    <path d="M90 934H934V810Q512 918 90 810Z" fill="#2c0d08"/>
+    <path d="M90 216Q512 108 934 216M90 808Q512 916 934 808" fill="none" stroke="#f0a24b" stroke-width="7" stroke-opacity=".72"/>
+  </g>
+</svg>

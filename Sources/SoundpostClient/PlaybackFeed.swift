@@ -27,8 +27,9 @@ public final class PlaybackFeed: @unchecked Sendable {
             while self?.cancelled == false {
               let event = try client.next()
               guard self?.cancelled == false else { return }
+              attempts = 0
               receive(event)
-              if event["event"] as? String == "ended" { return }
+              if event["event"] as? String == "ended" { break }
             }
           } else if !(["approval", "off", "busy"].contains(result["state"] as? String ?? "")) {
             return
@@ -39,8 +40,8 @@ public final class PlaybackFeed: @unchecked Sendable {
         }
         _ = self?.attach(nil)
         // A restarted service or a permission prompt can outlive a read.
-        // Bound recovery across the subscription, even after a short success.
-        guard attempts < 6 else { return }
+        // Bound recovery while the service is down. Successful events reset the budget.
+        guard attempts < 6 else { receive(["state": "disconnected", "ok": false]); return }
         attempts += 1
         Thread.sleep(forTimeInterval: Double(min(8, 1 << (attempts - 1))))
       }
