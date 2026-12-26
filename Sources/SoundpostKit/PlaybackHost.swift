@@ -83,6 +83,31 @@ public final class PlaybackHost {
     try choice(fields(at: directory.appendingPathComponent("soundpost.json")))
   }
 
+  // Carry the amount of the old “Spotify dip” across once. A reply preference
+  // never grants capture, access for another app, or a dip on send. — GPT-6.3 Astra
+  public static func previousReplyAmount(at directory: URL = directory) -> Int? {
+    let current = directory.appendingPathComponent("soundpost.json")
+    guard !FileManager.default.fileExists(atPath: current.path),
+      let old = try? fields(at: directory.appendingPathComponent("timing.json")),
+      let amount = old["spotifyDuckingDb"],
+      let validated = try? choice(["spotifyDuckingDb": amount])
+    else { return nil }
+    return validated.amount
+  }
+
+  func initialChoice(waitingAmount: Int? = nil) throws -> ReplyPlaybackChoice {
+    // Only the exclusive owner may write. Prefer the last value from the old
+    // host, even if it changed while we waited. A new lighting client can
+    // drop the retired field on its first save before we acquire the lock.
+    if !FileManager.default.fileExists(atPath: file.path),
+      let db = Self.previousReplyAmount(at: directory) ?? waitingAmount,
+      ReplyPlaybackChoice.amounts.contains(db)
+    {
+      return try save(enabled: false, amount: db, apps: false)
+    }
+    return try Self.read(at: directory)
+  }
+
   public func save(enabled: Bool?, amount: Int?, apps: Bool? = nil) throws -> ReplyPlaybackChoice {
     var values = try Self.fields(at: file)
     let previous = try Self.choice(values)
@@ -90,7 +115,8 @@ public final class PlaybackHost {
     if let amount { values["spotifyDuckingDb"] = amount }
     if let apps { values["appDucking"] = apps }
     let next = try Self.choice(values)
-    if next != previous {
+    // Persist even the default amount on first import so it cannot drift later.
+    if next != previous || (amount != nil && !FileManager.default.fileExists(atPath: file.path)) {
       let data = try JSONSerialization.data(withJSONObject: values)
       try data.write(to: file, options: .atomic)
       try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)

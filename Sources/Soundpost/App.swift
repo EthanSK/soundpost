@@ -18,6 +18,7 @@ import SwiftUI
   @Published var issue: String?
   @Published var running = false
   private(set) var runtime: SoundpostRuntime?
+  private var waitingAmount: Int?
 
   @Published var startAtLogin = SMAppService.mainApp.status == .enabled
   func login(_ on: Bool) {
@@ -66,7 +67,8 @@ import SwiftUI
       }
     }
     do {
-      let owner = try SoundpostRuntime()
+      let owner = try SoundpostRuntime(waitingAmount: waitingAmount)
+      waitingAmount = nil
       runtime = owner
       choice = owner.choice
       owner.onChange = { [weak self] choice, report in
@@ -76,6 +78,7 @@ import SwiftUI
       issue = nil
       running = true
     } catch PlaybackHost.Fault.busy {
+      waitingAmount = PlaybackHost.previousReplyAmount() ?? waitingAmount
       issue = "Another app still controls playback. Soundpost will try again when the older app quits."
     } catch { issue = "Couldn’t open the local connection. Check access to Application Support." }
   }

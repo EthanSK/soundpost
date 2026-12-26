@@ -6,8 +6,8 @@
 <key>CFBundleIconFile</key><string>Soundpost.icns</string>
 <key>CFBundleName</key><string>Soundpost</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1.2</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>0.1.3</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSUIElement</key><true/>
 <key>NSAudioCaptureUsageDescription</key><string>Measure playback from selected apps and apply the effects you enable. Only activity and levels are shared with approved apps.</string>

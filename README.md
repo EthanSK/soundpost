@@ -19,7 +19,7 @@ Move the app to Applications to keep it there. Open the waveform in the menu bar
 
 For Codex replies, allow Accessibility so Soundpost can check live Voice controls. For playback, macOS may ask for System Audio Recording. Soundpost has no microphone input, does not read conversations or a session database and does not save or send audio. Sound stays in memory while effects run. Levels and activity can still reveal what you are listening to. Check the requesting app and its developer before approving.
 
-If an older app already owns playback, Soundpost waits for the older version of Lights Action or Hey Mac to quit, then tries again. You can also choose **Try again** in the menu bar. Update the older app to a client build and quit its old process after playback is idle. No forced takeover. Settings from other apps are left intact. Enable the desired options in Soundpost when switching.
+If an older app already owns playback, Soundpost waits for the older version of Lights Action or Hey Mac to quit, then tries again. You can also choose **Try again** in the menu bar. Update the older app to a client build and quit its old process after playback is idle. On first setup, Soundpost keeps your previous Spotify reduction in dB if it can read it from Lights Action. Turn on **Lower Spotify during Codex replies** to use it. App permissions and the volume change for a gong are separate.
 
 ## Using the client in another app
 
