@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Soundpost</title>
+  <meta name="description" content="A Mac menu bar app that lets your other apps lower Spotify for a moment or follow the music.">
+  <meta name="author" content="Ethan S-K">
+  <meta name="theme-color" content="#2a0e08">
+  <meta name="color-scheme" content="dark">
+  <link rel="canonical" href="https://ethansk.github.io/soundpost/">
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Soundpost">
+  <meta property="og:title" content="Soundpost">
+  <meta property="og:description" content="Let your Mac apps lower Spotify for a moment.">
+  <meta property="og:url" content="https://ethansk.github.io/soundpost/">
+  <meta property="og:image" content="https://ethansk.github.io/soundpost/card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Light shining through the f-holes of a violin onto its soundpost, beside the name Soundpost.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <svg class="symbols" width="0" height="0" aria-hidden="true">
+    <symbol id="i-hole" viewBox="0 0 400 1000"><path d="M352 88C338-22 200-26 194 170C178 330 146 600 154 830C150 985 84 985 70 900L48 912C62 1024 200 1028 206 830C222 670 256 400 246 170C248 15 318 15 330 95Z"/><circle cx="335" cy="100" r="36"/><circle cx="65" cy="895" r="46"/></symbol>
+    <symbol id="i-build" viewBox="0 0 24 24"><path d="M4 5.5h16v13H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.26-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.39.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M8.5 8.5h11v11h-11zM15.5 8.5v-4h-11v11h4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-dip" viewBox="0 0 24 24"><path d="M3 7h3.5c2.5 0 2 10 5.5 10s3-10 5.500-10H21"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3.500h8l4 4v13H6zM14 3.500v4h4M9 12.500h6M9 16h6"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5.500 10 6.500-10 6.500z"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 3.500a3 3 0 0 1 3 3v4.500a3 3 0 0 1-6 0V6.500a3 3 0 0 1 3-3zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500v3.500"/></symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24"><path d="M12 6.500a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM12 10v3.500l2.500 1.500M9.500 3h5"/></symbol>
+    <symbol id="i-game" viewBox="0 0 24 24"><path d="M7.500 7.500h9a4.500 4.500 0 0 1 4.500 4.500c0 3-1 5.500-2.800 5.500-1.700 0-2-2.500-3.700-2.500h-5c-1.700 0-2 2.500-3.700 2.500C4 17.500 3 15 3 12a4.500 4.500 0 0 1 4.500-4.500zM8.500 10v3M7 11.500h3M15.500 11.500h.01"/></symbol>
+    <symbol id="i-lamp" viewBox="0 0 24 24"><path d="M9 17.500c0-2.500-3-3.800-3-7.500a6 6 0 0 1 12 0c0 3.700-3 5-3 7.500zM9.500 20.500h5"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 17.500V6l10-2v11.500M9 17.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM19 15.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0z"/></symbol>
+  </svg>
+
+  <div class="scene" aria-hidden="true">
+    <svg class="scene-still" viewBox="0 0 800 600" preserveAspectRatio="xMidYMin slice">
+      <defs>
+        <linearGradient id="still-beam" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffd48a" stop-opacity=".4"/><stop offset="1" stop-color="#ffd48a" stop-opacity="0"/></linearGradient>
+        <linearGradient id="still-post"><stop stop-color="#ffe0a4"/><stop offset=".4" stop-color="#d99447"/><stop offset="1" stop-color="#6d2d14"/></linearGradient>
+      </defs>
+      <path d="M395 95 610 250v150L375 270z" fill="url(#still-beam)"/>
+      <rect x="600" y="40" width="34" height="520" fill="url(#still-post)"/>
+      <g fill="#ffe3a5"><use href="#i-hole" x="330" y="60" width="96" height="240"/><use href="#i-hole" x="-790" y="60" width="96" height="240" transform="scale(-1 1)"/></g>
+    </svg>
+    <canvas id="scene"></canvas>
+  </div>
+
+  <header class="top">
+    <a class="brand" href="#main"><img src="mark.svg" width="44" height="44" alt="">Soundpost</a>
+    <nav aria-label="Main">
+      <a href="#uses">Uses</a>
+      <a href="#control">Permissions</a>
+      <a href="#build">Build</a>
+      <a class="with-icon" href="https://github.com/EthanSK/soundpost"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
+      <div class="intro">
+        <h1 id="title">Let your Mac apps lower Spotify for a moment</h1>
+        <p class="lead">Soundpost sits in your menu bar. Other apps can ask it to dip Spotify or share the sound levels, and you choose which ones are allowed.</p>
+        <p class="actions">
+          <a class="button" href="#build"><svg class="icon" aria-hidden="true"><use href="#i-build"/></svg>Build from source</a>
+        </p>
+      </div>
+
+      <section class="mixer" aria-labelledby="mixer-title">
+        <div class="mixer-head">
+          <h2 id="mixer-title">Try a dip</h2>
+          <button class="help" type="button" aria-label="How overlapping dips work" data-help="Press two dips close together. Spotify follows the deeper one until it ends, and dips never stack.">?</button>
+          <p>Simulation with example apps. It plays no sound and doesn’t listen to your Mac.</p>
+          <button class="quiet" id="motion" type="button"><svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span>Pause motion</span></button>
+        </div>
+
+        <div class="tracks">
+          <div class="track" data-app="dictation">
+            <div class="strip">
+              <svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg>
+              <h3>Dictation</h3>
+              <button class="dip" type="button" aria-label="Dip 8 dB from Dictation"><svg class="icon" aria-hidden="true"><use href="#i-dip"/></svg>Dip 8 dB</button>
+              <label class="switch"><span>Allow</span><input type="checkbox" role="switch" checked aria-label="Allow Dictation to lower Spotify"><i></i></label>
+            </div>
+            <canvas class="lane" aria-hidden="true"></canvas>
+          </div>
+          <div class="track" data-app="timer">
+            <div class="strip">
+              <svg class="icon" aria-hidden="true"><use href="#i-timer"/></svg>
+              <h3>Timer</h3>
+              <button class="dip" type="button" aria-label="Dip 3 dB from Timer"><svg class="icon" aria-hidden="true"><use href="#i-dip"/></svg>Dip 3 dB</button>
+              <label class="switch"><span>Allow</span><input type="checkbox" role="switch" checked aria-label="Allow Timer to lower Spotify"><i></i></label>
+            </div>
+            <canvas class="lane" aria-hidden="true"></canvas>
+          </div>
+          <div class="track" data-app="game">
+            <div class="strip">
+              <svg class="icon" aria-hidden="true"><use href="#i-game"/></svg>
+              <h3>Game</h3>
+              <button class="dip" type="button" aria-label="Dip 5 dB from Game"><svg class="icon" aria-hidden="true"><use href="#i-dip"/></svg>Dip 5 dB</button>
+              <label class="switch"><span>Allow</span><input type="checkbox" role="switch" aria-label="Allow Game to lower Spotify"><i></i></label>
+            </div>
+            <canvas class="lane" aria-hidden="true"></canvas>
+          </div>
+          <div class="track" data-app="lights">
+            <div class="strip">
+              <svg class="icon" aria-hidden="true"><use href="#i-lamp"/></svg>
+              <h3>Lights</h3>
+              <span class="reads">Low, mid, high</span>
+              <label class="switch"><span>Allow</span><input type="checkbox" role="switch" checked aria-label="Allow Lights to read sound levels"><i></i></label>
+            </div>
+            <canvas class="lane" aria-hidden="true"></canvas>
+          </div>
+          <div class="track output" data-app="spotify">
+            <div class="strip">
+              <svg class="icon" aria-hidden="true"><use href="#i-music"/></svg>
+              <h3>Spotify</h3>
+              <output id="level">0 dB</output>
+            </div>
+            <canvas class="lane" aria-hidden="true"></canvas>
+          </div>
+        </div>
+        <p class="status" id="status" aria-live="polite">Spotify is at full level.</p>
+      </section>
+    </section>
+
+    <div class="below">
+      <section class="uses wrap" id="uses" aria-labelledby="uses-title">
+        <div class="section-head">
+          <h2 id="uses-title">Hear the important bits over your music</h2>
+          <p>Apps need to add support for Soundpost first. It takes a few lines of Swift.</p>
+        </div>
+        <ul class="strings">
+          <li><svg class="string" viewBox="0 0 1000 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 20Q500 20 1000 20"/></svg>
+            <h3>Dictate with music on</h3>
+            <p>A dictation app can dip Spotify when you start talking, then the music comes back by itself.</p></li>
+          <li><svg class="string" viewBox="0 0 1000 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 20Q500 20 1000 20"/></svg>
+            <h3>Catch a timer or a finished build</h3>
+            <p>A small, short dip leaves room for the chime.</p></li>
+          <li><svg class="string" viewBox="0 0 1000 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 20Q500 20 1000 20"/></svg>
+            <h3>Match your lights to the song</h3>
+            <p>A lighting app can read how loud the lows, mids and highs are in the app you’re playing, about 20 times a second.</p></li>
+          <li><svg class="string" viewBox="0 0 1000 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 20Q500 20 1000 20"/></svg>
+            <h3>Hear Codex reply in a voice call</h3>
+            <p>Turn this on and Soundpost dips Spotify when Codex talks. <button class="help" type="button" aria-label="How Codex replies are detected" data-help="Soundpost looks for steady sound from Codex during a call and filters out most brief sounds. The timing is approximate, and a long sound effect can still count. It needs Accessibility access to check the call controls.">?</button> Other apps can ask to know when Codex is talking too.</p></li>
+        </ul>
+      </section>
+
+      <section class="control wrap" id="control" aria-labelledby="control-title">
+        <figure class="section-cut">
+          <div class="cut-art">
+            <svg viewBox="0 0 640 520" role="img" aria-label="A slice through a violin. A request travels from the strings through the bridge and the soundpost to the back.">
+              <defs>
+                <linearGradient id="cut-wood" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#7d2f16"/><stop offset=".5" stop-color="#e39445"/><stop offset="1" stop-color="#7d2f16"/></linearGradient>
+                <linearGradient id="cut-post" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#fff0c6"/><stop offset=".45" stop-color="#f2bf72"/><stop offset="1" stop-color="#a65826"/></linearGradient>
+              </defs>
+              <path d="M76 262V392Q320 484 564 392V262Q320 164 76 262Z" fill="#1c0906" fill-opacity=".72"/>
+              <path d="M70 258h16v140H70zM554 258h16v140h-16z" fill="#b8622c"/>
+              <path d="M258 208h18v34q-9 7-18 0z" fill="#c9803d"/>
+              <rect x="352" y="206" width="24" height="246" fill="url(#cut-post)"/>
+              <path d="M46 250Q320 126 594 250Q602 262 590 266Q320 146 50 266Q38 262 46 250Z" fill="url(#cut-wood)"/>
+              <path d="M46 404Q320 520 594 404Q602 392 590 388Q320 500 50 388Q38 392 46 404Z" fill="url(#cut-wood)"/>
+              <path d="M242 194Q256 170 254 146Q236 126 246 98Q320 58 394 98Q404 126 386 146Q384 170 398 194L346 190Q346 166 320 166T294 190Z" fill="#edb769"/>
+              <path d="M320 108q17 0 17 13t-17 19q-17-6-17-19t17-13z" fill="#1c0906" fill-opacity=".72"/>
+              <g fill="#fff3d3"><circle cx="262" cy="86" r="6.500"/><circle cx="300" cy="73" r="5.500"/><circle cx="340" cy="73" r="4.500"/><circle cx="378" cy="86" r="3.500"/></g>
+              <circle class="request" cx="364" cy="76" r="9" fill="#7fe0c8"/>
+            </svg>
+            <span class="cut-label apps">Your apps</span>
+            <span class="cut-label post">Soundpost</span>
+            <span class="cut-label spotify">Spotify</span>
+          </div>
+          <figcaption>In a violin, the soundpost is a small spruce rod that carries sound from the front to the back. This one carries requests from your apps to Spotify.</figcaption>
+        </figure>
+        <div>
+          <h2 id="control-title">You decide what each app can do</h2>
+          <dl class="rules">
+            <div><dt>Off until you turn it on</dt><dd>Other apps can’t lower Spotify or read levels by default.</dd></div>
+            <div><dt>Allow apps one at a time</dt><dd>Apps appear in the menu when they first ask. You approve each action separately, and you can turn it off again.</dd></div>
+            <div><dt>Every app follows the same rules</dt><dd>When dips overlap, Spotify follows the deeper one.</dd></div>
+            <div><dt>Only Soundpost handles the music</dt><dd>Apps that read levels get numbers for the lows, mids and highs. They never get the audio.</dd></div>
+            <div><dt>Your Mac volume stays the same</dt><dd>Soundpost lowers Spotify on its own, then brings it back.</dd></div>
+            <div><dt>It all happens on your Mac</dt><dd>Requests and sound levels never go online.</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="build wrap" id="build" aria-labelledby="build-title">
+        <div>
+          <h2 id="build-title">Build it on your Mac</h2>
+          <p>You’ll need macOS 15 or later and Xcode with Swift 6.2 or later.</p>
+          <div class="code">
+            <button class="copy" type="button" data-copy="build-code"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button>
+            <pre tabindex="0" aria-label="Build commands"><code id="build-code">git clone https://github.com/EthanSK/soundpost.git
+cd soundpost
+./scripts/build.sh
+open dist/Soundpost.app</code></pre>
+          </div>
+          <p>Open Soundpost from the menu bar and turn on <strong>Allow app connections</strong>. macOS may ask for System Audio Recording, which Soundpost needs to lower Spotify and read levels.</p>
+          <p><a class="with-icon" href="https://github.com/EthanSK/soundpost/blob/main/README.md"><svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg>README</a></p>
+        </div>
+        <div>
+          <h2>Add it to your app</h2>
+          <p>Add the SoundpostClient package, then ask for a dip from 1 to 12 dB.</p>
+          <div class="code">
+            <button class="copy" type="button" data-copy="swift-code"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button>
+            <pre tabindex="0" aria-label="Swift example"><code id="swift-code"><b>import</b> SoundpostClient
+
+<i>// Keep this off the main and audio threads</i>
+<b>let</b> reply = <b>try</b> PlaybackClient().dip(db: 5)</code></pre>
+          </div>
+          <p>If Soundpost is closed, the call throws an error and your app can carry on. Use PlaybackFeed to follow sound levels or Codex replies.</p>
+          <p><a class="with-icon" href="https://github.com/EthanSK/soundpost/blob/main/PROTOCOL.md"><svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg>Protocol</a></p>
+        </div>
+      </section>
+
+      <footer class="foot wrap">
+        <div class="label">
+          <strong>Soundpost</strong>
+          <span>Made by Ethan S-K</span>
+          <span>2026</span>
+        </div>
+        <div>
+          <p>The source is available to use and change under <a href="https://github.com/EthanSK/soundpost/blob/main/LICENSE">no-sale terms</a>.</p>
+          <p>Soundpost is independent of Spotify and OpenAI.</p>
+        </div>
+      </footer>
+    </div>
+  </main>
+
+  <div class="bubble" id="help-bubble" role="tooltip" hidden></div>
+</body>
+</html>

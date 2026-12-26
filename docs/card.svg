@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="t">
+  <title id="t">Soundpost. Let your Mac apps lower Spotify for a moment.</title>
+  <defs>
+    <radialGradient id="wood" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(850 310) scale(860 560)">
+      <stop offset="0" stop-color="#b9582a"/><stop offset=".4" stop-color="#7c2d16"/><stop offset="1" stop-color="#260b07"/>
+    </radialGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#ffc163" stop-opacity=".58"/><stop offset="1" stop-color="#ffc163" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="light" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffbe9"/><stop offset=".55" stop-color="#ffe6a6"/><stop offset="1" stop-color="#ffc257"/>
+    </linearGradient>
+    <linearGradient id="beam" gradientUnits="userSpaceOnUse" x1="720" y1="260" x2="930" y2="410">
+      <stop offset="0" stop-color="#ffe2a0" stop-opacity=".46"/><stop offset="1" stop-color="#ffcf7d" stop-opacity=".14"/>
+    </linearGradient>
+    <linearGradient id="beam2" gradientUnits="userSpaceOnUse" x1="1060" y1="260" x2="1210" y2="400">
+      <stop offset="0" stop-color="#ffe2a0" stop-opacity=".4"/><stop offset="1" stop-color="#ffcf7d" stop-opacity=".08"/>
+    </linearGradient>
+    <linearGradient id="post" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffe9b8"/><stop offset=".34" stop-color="#f3bf72"/><stop offset="1" stop-color="#8d4420"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a120a" stop-opacity=".55"/><stop offset=".3" stop-color="#3a120a" stop-opacity="0"/>
+      <stop offset=".74" stop-color="#3a120a" stop-opacity="0"/><stop offset="1" stop-color="#3a120a" stop-opacity=".6"/>
+    </linearGradient>
+    <path id="stem" d="M352 88C338-22 200-26 194 170C178 330 146 600 154 830C150 985 84 985 70 900L48 912C62 1024 200 1028 206 830C222 670 256 400 246 170C248 15 318 15 330 95Z"/>
+  </defs>
+  <rect width="1200" height="630" fill="url(#wood)"/>
+  <ellipse cx="722" cy="300" rx="190" ry="250" fill="url(#glow)"/>
+  <ellipse cx="1070" cy="300" rx="190" ry="250" fill="url(#glow)"/>
+  <path d="M738 205L913 318V466L714 385Z" fill="url(#beam)"/>
+  <path d="M1054 205L1200 300V480L1078 385Z" fill="url(#beam2)"/>
+  <rect x="912" y="40" width="44" height="550" fill="url(#post)"/>
+  <path d="M912 317L956 345V486L912 466Z" fill="#fff0c4" opacity=".5"/>
+  <rect x="912" y="40" width="44" height="550" fill="url(#shade)"/>
+  <g fill="url(#light)">
+    <use href="#stem" transform="translate(610 120) scale(.56 .36)"/>
+    <circle cx="798" cy="157" r="20"/><circle cx="646" cy="441" r="26"/>
+    <use href="#stem" transform="translate(1182 120) scale(-.56 .36)"/>
+    <circle cx="994" cy="157" r="20"/><circle cx="1146" cy="441" r="26"/>
+  </g>
+  <path d="M0 0H1200V84Q620 24 0 84Z" fill="#220905"/>
+  <path d="M0 630H1200V546Q620 606 0 546Z" fill="#220905"/>
+  <path d="M0 85Q620 25 1200 85M0 545Q620 605 1200 545" fill="none" stroke="#f0a24b" stroke-width="3" stroke-opacity=".7"/>
+  <g font-family="Optima, Candara, 'Avenir Next', sans-serif" fill="#fff0cf">
+    <text x="70" y="286" font-size="108" font-weight="700" letter-spacing="-2">Soundpost</text>
+    <text x="74" y="352" font-size="38">Let your Mac apps lower</text>
+    <text x="74" y="400" font-size="38">Spotify for a moment</text>
+  </g>
+</svg>
