@@ -28,3 +28,15 @@ A mix may request spotifyDelay and spotifyDelayMs (1–2400), codexDelay and cod
 Treat off, denied, approval, invalid, busy, unavailable, idle, connecting, a timeout or a closed socket as a skipped action. Never replay a late dip. A successful request acknowledges acceptance, not that a listener heard the effect. On ended, stop consuming that subscription. Ignore unknown event fields. Clients that stop reading are disconnected. Eight connections are available across apps, up to three per app. Request limits are shared per app. Ordinary requests replenish at ten per second, dips at two per second.
 
 Use one-shot `PlaybackClient` calls or retain a `PlaybackFeed` for reconnection with a capped retry interval. A feed delivers connection status as well as events. Cancel it when the feature turns off. For custom integrations the command line client prints newline-delimited JSON and exits with 2 for a refused action, 1 for a missing connection, or 64 for invalid command syntax.
+
+## Optional cue notifications
+
+An app that already posts a local macOS distributed notification when it plays a short chime can use that event as a hint. On the receiving Mac, register the names you trust and relaunch Soundpost. Replace the example names with your app's events.
+
+```sh
+defaults write com.ethansk.Soundpost CueNotifications -array com.example.notes.start com.example.notes.stop
+# To remove all cue hints
+defaults delete com.ethansk.Soundpost CueNotifications
+```
+
+Soundpost observes up to 16 names only while checking replies. For 320 ms after a cue, a new reply needs about 180 ms of sustained audio instead of 100 ms. Existing speech continues. Hints cannot start capture, lower music, grant access or run commands. The sender is unverified, so do not use a notification for authorization. No notification content or cue timing is sent to clients.

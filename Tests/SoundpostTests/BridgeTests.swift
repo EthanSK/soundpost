@@ -4,6 +4,27 @@ import XCTest
 @testable import SoundpostKit
 
 final class BridgeTests: XCTestCase {
+  func testCueDoesNotDuckAndSpeechStillWorks() {
+    for rate in [44100, 48000] {
+      let start: UInt64 = 5_000_000_000
+      let samples = [Float](repeating: 0.06, count: rate)
+      samples.withUnsafeBufferPointer { buf in
+        let p = buf.baseAddress!
+        for ms in [30, 70, 95, 110, 145, 165, 190, 220] {
+          let a = ReplyActivity(rate: Double(rate))
+          a.cue(at: start)
+          a.measure(p, p, stride: 1, frames: rate * ms / 1000, now: start)
+          XCTAssertEqual(a.isSpeaking(at: start), ms >= 180)
+          if ms < 180 { XCTAssertEqual(a.deadline(since: start), 0) }
+          a.measure(p, p, stride: 1, frames: rate / 8, now: start + 1_000_000_000)
+          XCTAssertTrue(a.isSpeaking(at: start + 1_000_000_000))
+          a.cue(at: start + 1_040_000_000)
+          a.measure(p, p, stride: 1, frames: rate / 20, now: start + 1_120_000_000)
+          XCTAssertTrue(a.isSpeaking(at: start + 1_140_000_000))
+        }
+      }
+    }
+  }
   func testShortTonesDoNotKeepMusicDown() {
     for rate in [44100, 48000] {
       let activity = ReplyActivity(rate: Double(rate))

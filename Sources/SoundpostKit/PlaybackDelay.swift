@@ -82,6 +82,10 @@ final class ReplyActivity: @unchecked Sendable {
   private let session = Atomic<Int>(0)
   private let last = Atomic<UInt64>(0)
   private let spokeIn = Atomic<Int>(-1)
+  private let cueUntil = Atomic<UInt64>(0)
+  func cue(at now: UInt64) {
+    if !isSpeaking(at: now) { cueUntil.store(now &+ 320_000_000, ordering: .releasing) }
+  }
   private let undecided = Atomic<Bool>(false)
   func accept(_ value: Bool) {
     let current = session.load(ordering: .relaxed)
@@ -111,6 +115,9 @@ final class ReplyActivity: @unchecked Sendable {
     expected = now + UInt64(Double(frames) * frameNS)
     var sound = false
     var speech = false
+    // A known short cue can only extend the onset test (100 to 180 ms).
+    // Sustained speech still qualifies, including speech over the cue.
+    let required = now < cueUntil.load(ordering: .acquiring) ? enough * 9 / 5 : enough
     for i in 0..<frames {
       let l = left[i * stride]
       let r = right[i * stride]
@@ -119,8 +126,8 @@ final class ReplyActivity: @unchecked Sendable {
       if framesLeft == 0 {
         if sum.isFinite && sum > Float(window) * 0.00001 {
           sound = true
-          evidence = min(enough, evidence + 2)
-          if evidence == enough { speech = true }
+          evidence = min(required, evidence + 2)
+          if evidence == required { speech = true }
         } else if evidence > 0 {
           evidence -= 1
         }

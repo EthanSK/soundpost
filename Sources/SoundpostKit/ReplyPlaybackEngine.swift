@@ -118,9 +118,23 @@ public class ReplyPlaybackEngine {
       scheduleSampling()
     }
   }
+  private var hints: CueHints?
+  private var cueAt: UInt64 = 0
+  private func markCue() {
+    let now = DispatchTime.now().uptimeNanoseconds
+    queue.async { [weak self] in
+      guard let self, self.watchesReplies, now > self.cueAt + 500_000_000 else { return }
+      self.cueAt = now
+      self.taps[.replies]?.reply?.cue(at: now)
+    }
+  }
   func updateWatching(_ wasWatching: Bool) {
     let watching = watchesReplies
     guard watching != wasWatching else { return }
+    let names = UserDefaults.standard.stringArray(forKey: "CueNotifications") ?? []
+    hints =
+      watching && !names.isEmpty ? CueHints(names: names) { [weak self] in self?.markCue() } : nil
+    cueAt = 0
     session = Voice.Session()
     nextVoice = 0
   }
@@ -693,6 +707,7 @@ public class ReplyPlaybackEngine {
               continue
             }
             guard let tap = try open(key, owners, probe: check, call: call) else { continue }
+            if key == .replies && cueAt != 0 { tap.reply?.cue(at: cueAt) }
             sampleChoices(key, tap)
             tap.levels.acceptSamples(demand.levels.contains(key))
             taps[key] = tap
