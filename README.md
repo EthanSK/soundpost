@@ -17,7 +17,9 @@ open dist/Soundpost.app
 
 Move the app to Applications to keep it there. Open Soundpost from the Dock or the waveform in the menu bar. Connections and automatic lowering start off. Turn on **Allow app connections**, then run a client and approve only the actions you expect. Re-run a refused request after granting access. Turn off an action or forget the app to revoke access. Quit Soundpost to release playback.
 
-In **App Access**, **Connected** means an app has an open subscription. **Last seen** shows when an app made a brief request or its last subscription ended. Requests can appear even when you decline them. Permissions are listed separately and stay saved between launches.
+Resize the main window from any edge or corner. Use the **−** and **+** buttons, pinch on a trackpad, or press **⌘−** and **⌘+** to zoom between 75% and 175%. Click the percentage or press **⌘0** to reset it. The menu bar panel stays compact. Click its Soundpost heading to open the full window.
+
+In **App Access**, **Connected now** lists open subscriptions. **Last 15 minutes** shows when an app made a brief request or its last subscription ended. Requests can appear even when you decline them. Permissions are listed separately and stay saved between launches. Some signed helpers show both the product and executable name. The name is a display hint. Access follows the verified identity.
 
 Soundpost keeps just the latest contact time for up to 16 recent apps in memory for 15 minutes. Turning off connections clears this list. No activity log is written to disk or exposed to clients.
 

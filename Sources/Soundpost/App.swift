@@ -12,8 +12,10 @@ import SwiftUI
       ControlRoom(model: coordinator)
     }
     .windowStyle(.hiddenTitleBar)
-    .defaultSize(width: 610, height: 520)
-    .windowResizability(.contentMinSize)
+    .defaultSize(width: 660, height: 680)
+    .windowResizability(.automatic)
+    .windowBackgroundDragBehavior(.enabled)
+    .commands { ZoomCommands() }
     MenuBarExtra("Soundpost", systemImage: "waveform.path") {
       Panel(model: coordinator)
     }.menuBarExtraStyle(.window)
@@ -32,23 +34,77 @@ import SwiftUI
   @Published var issue: String?
   @Published var loginIssue: String?
   @Published var settingsIssue: String?
-  @Published private var preferences: SoundpostPreferences?
-  var editable: Bool { running || preferences != nil }
+  @Published var editable = false
   @Published var running = false
-  private(set) var runtime: SoundpostRuntime?
+  @Published var startAtLogin = false
+  @Published var checkingLogin = true
+  @Published var trusted: Bool?
+  private let worker = ControlWorker()
+  private let system = DispatchQueue(label: "dev.soundpost.system", qos: .utility)
+  private var connecting = false
+  private var retryRequested = false
+  private var terminating = false
+  private var refreshing = false
+  private var changingLogin = false
 
-  @Published var startAtLogin = SMAppService.mainApp.status == .enabled
   func login(_ on: Bool) {
-    do {
-      if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-      if SMAppService.mainApp.status == .requiresApproval {
-        SMAppService.openSystemSettingsLoginItems()
+    guard !checkingLogin else { return }
+    changingLogin = true
+    checkingLogin = true
+    system.async { [weak self] in
+      let service = SMAppService.mainApp
+      var errorMessage: String?
+      do {
+        if on { try service.register() } else { try service.unregister() }
+      } catch { errorMessage = "Check Soundpost in System Settings → Login Items." }
+      let status = service.status
+      let result = errorMessage
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.changingLogin = false
+        self.loginIssue = result
+        self.startAtLogin = status == .enabled
+        self.checkingLogin = false
+        if status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
       }
-      loginIssue = nil
-    } catch { loginIssue = "Check Soundpost in System Settings → Login Items." }
-    startAtLogin = SMAppService.mainApp.status == .enabled
+    }
   }
+  // Check once on return from System Settings, never during view layout.
+  func refreshSystem() {
+    guard !refreshing, !terminating else { return }
+    refreshing = true
+    system.async { [weak self] in
+      let trusted = AXIsProcessTrusted()
+      let login = SMAppService.mainApp.status == .enabled
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.refreshing = false
+        if self.trusted != trusted { self.trusted = trusted }
+        guard !self.changingLogin else { return }
+        if self.startAtLogin != login { self.startAtLogin = login }
+        if self.checkingLogin { self.checkingLogin = false }
+      }
+    }
+  }
+  func applicationDidBecomeActive(_ notification: Notification) { refreshSystem() }
   func applicationDidFinishLaunching(_ notification: Notification) {
+    refreshSystem()
+    Task { [weak self, stream = worker.changes.stream] in
+      for await state in stream {
+        guard let self, !self.terminating else { return }
+        self.connecting = false
+        if self.choice != state.choice { self.choice = state.choice }
+        if self.report != state.report { self.report = state.report }
+        if self.issue != state.issue { self.issue = state.issue }
+        if self.settingsIssue != state.settingsIssue { self.settingsIssue = state.settingsIssue }
+        if self.running != state.running { self.running = state.running }
+        if self.editable != state.editable { self.editable = state.editable }
+        if self.retryRequested {
+          self.retryRequested = false
+          if !self.running { self.connect() }
+        }
+      }
+    }
     // The standalone app waits for old hosts to exit. No polling, priority
     // negotiation or request to stop another app's playback.
     NSWorkspace.shared.notificationCenter.addObserver(
@@ -57,88 +113,36 @@ import SwiftUI
     connect()
   }
   @objc private func previousHostExited(_ event: Notification) {
-    guard runtime == nil,
+    guard !running,
       let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
       let id = app.bundleIdentifier, ["com.ethansk.LumaBeat", "com.ethansk.HeyChat"].contains(id)
     else { return }
     connect()
   }
   func connect() {
-    guard runtime == nil else { return }
-    do {
-      let store = try preferences ?? SoundpostPreferences()
-      choice = try store.read()
-      preferences = store
-      settingsIssue = nil
-      do { report.apps = try store.permissions() }
-      catch { settingsIssue = "Couldn’t read the saved app permissions." }
-    } catch PlaybackHost.Fault.busy {
-      issue = "Another copy of Soundpost is already running."
-      return
-    } catch {
-      issue = "Couldn’t read Soundpost settings. Check access to Application Support."
+    guard !running, !terminating else { return }
+    if connecting {
+      retryRequested = true
       return
     }
-    guard let preferences else { return }
-    // Older builds predate the exclusive playback lock.
-    let id = "com.ethansk.LumaBeat"
-    let paths = ["Lights Action", "Light Cue", "Mic Light"].map {
-      URL(fileURLWithPath: "/Applications/" + $0 + ".app")
-    }
-    let candidates =
-      paths
-      + NSRunningApplication.runningApplications(withBundleIdentifier: id).compactMap(\.bundleURL)
-      + [NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)].compactMap { $0 }
-    for url in Set(candidates) {
-      if let bundle = Bundle(url: url), bundle.bundleIdentifier == id,
-        bundle.object(forInfoDictionaryKey: "ReplyPlaybackHostProtocol") == nil
-          && bundle.object(forInfoDictionaryKey: "SoundpostClientProtocol") == nil
-      {
-        issue = "Update Lights Action before starting Soundpost to avoid playing audio twice."
-        return
-      }
-    }
-    do {
-      let lease = try PlaybackHost(preferences: preferences)
-      let owner = try SoundpostRuntime(holding: lease, waitingAmount: choice.amount)
-      self.preferences = nil
-      runtime = owner
-      choice = owner.choice
-      owner.onChange = { [weak self] choice, report in
-        self?.choice = choice
-        self?.report = report
-      }
-      issue = nil
-      running = true
-    } catch PlaybackHost.Fault.busy {
-      issue = "Another app controls playback. Changes are saved now and take effect when it quits and Soundpost connects."
-    } catch { issue = "Couldn’t open the local connection. Check access to Application Support." }
+    connecting = true
+    worker.queue.async { [worker] in worker.connect() }
   }
   func save(replies: Bool? = nil, amount: Int? = nil, clients: Bool? = nil) {
-    do {
-      if let runtime {
-        try runtime.update(replies: replies, amount: amount, clients: clients)
-      } else if let preferences {
-        choice = try preferences.save(replies: replies, amount: amount, clients: clients)
-      } else { throw PlaybackHost.Fault.storage }
-      settingsIssue = nil
-    } catch { settingsIssue = "Couldn’t save your changes." }
+    guard !terminating else { return }
+    worker.queue.async { [worker] in worker.save(replies: replies, amount: amount, clients: clients)
+    }
   }
   func edit(_ id: String, permission: PlaybackPermission? = nil, allowed: Bool = false) {
-    if let runtime {
-      if let permission { runtime.choose(id, permission, allowed) } else { runtime.forget(id) }
-      return
-    }
-    do {
-      guard let preferences else { throw PlaybackHost.Fault.storage }
-      try preferences.edit(id, permission: permission, allowed: allowed)
-      report.apps = try preferences.permissions()
-      settingsIssue = nil
-    } catch { settingsIssue = "Couldn’t save the app permissions." }
+    guard !terminating else { return }
+    worker.queue.async { [worker] in worker.edit(id, permission: permission, allowed: allowed) }
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    guard let runtime else { return .terminateNow }
-    runtime.stop { sender.reply(toApplicationShouldTerminate: true) }
+    guard !terminating else { return .terminateLater }
+    terminating = true
+    worker.queue.async { [worker] in
+      worker.stop { DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: true) } }
+    }
     return .terminateLater
   }
 }
@@ -157,9 +161,18 @@ extension PlaybackPermission {
 struct Panel: View {
   @ObservedObject var model: Coordinator
   @Environment(\.openWindow) private var openWindow
+  @State private var showPermissions = false
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
+    ViewThatFits(in: .vertical) {
+      contents.fixedSize(horizontal: false, vertical: true)
+      ScrollView { contents }.frame(height: 480)
+    }.frame(width: 365).frame(maxHeight: 520)
+      .onAppear { model.refreshSystem() }
+  }
+
+  private var contents: some View {
+    VStack(alignment: .leading, spacing: 12) {
       Button {
         openWindow(id: "soundpost")
         NSApp.activate(ignoringOtherApps: true)
@@ -183,11 +196,9 @@ struct Panel: View {
           let pending = model.report.apps.reduce(0) {
             $0 + $1.access.values.filter { $0 == .waiting }.count
           }
-          DisclosureGroup {
-            ScrollView { AppPermissions(model: model, header: false) }
-              .frame(height: min(200, CGFloat(model.report.apps.reduce(0) {
-                $0 + 70 + $1.access.count * 51
-              })))
+          DisclosureGroup(isExpanded: $showPermissions) {
+            AppPermissions(model: model, header: false)
+              .disabled(!model.editable)
           } label: {
             HStack {
               Text("App permissions")

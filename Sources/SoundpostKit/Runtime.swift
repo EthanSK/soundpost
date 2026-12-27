@@ -4,6 +4,7 @@ import Foundation
 /// The menu bar app owns the only runtime. Every integration, including one
 /// that requested a playback effect, is free to exit without taking it over.
 public final class SoundpostRuntime {
+  private let callbackQueue: DispatchQueue
   private let lease: PlaybackHost
   private let engine = ReplyPlaybackEngine()
   private let service: PlaybackService
@@ -21,7 +22,9 @@ public final class SoundpostRuntime {
     try self.init(holding: PlaybackHost(directory: directory), waitingAmount: waitingAmount)
   }
 
-  public init(holding lease: PlaybackHost, waitingAmount: Int? = nil) throws {
+  public init(holding lease: PlaybackHost, waitingAmount: Int? = nil,
+              callbackQueue: DispatchQueue = .main) throws {
+    self.callbackQueue = callbackQueue
     self.lease = lease
     choice = try lease.initialChoice(waitingAmount: waitingAmount)
     let renderer = engine
@@ -29,10 +32,10 @@ public final class SoundpostRuntime {
       [weak renderer] in renderer?.serve($0)
     }
     engine.deliver = { [weak service] in service?.forward($0) }
-    service.settingsChanged = { [weak self] value in DispatchQueue.main.async { self?.apply(value) }
+    service.settingsChanged = { [weak self] value in callbackQueue.async { self?.apply(value) }
     }
     service.observe { [weak self] report in
-      DispatchQueue.main.async {
+      callbackQueue.async {
         guard let self, !self.stopping else { return }
         self.report = report
         self.onChange?(self.choice, report)
@@ -42,7 +45,7 @@ public final class SoundpostRuntime {
     let update: AudioObjectPropertyListenerBlock = { [weak renderer] _, _ in
       renderer?.routeChanged()
     }
-    if AudioObjectAddPropertyListenerBlock(system, &address, .main, update) == noErr {
+    if AudioObjectAddPropertyListenerBlock(system, &address, callbackQueue, update) == noErr {
       listener = update
     }
     apply(choice)
@@ -68,10 +71,10 @@ public final class SoundpostRuntime {
   public func stop(_ done: @escaping () -> Void) {
     guard !stopping else { return }
     stopping = true
-    if let listener { AudioObjectRemovePropertyListenerBlock(system, &address, .main, listener) }
+    if let listener { AudioObjectRemovePropertyListenerBlock(system, &address, callbackQueue, listener) }
     service.stop()
     engine.yieldPlayback { [self] in
-      DispatchQueue.main.async { withExtendedLifetime(self) { done() } }
+      callbackQueue.async { withExtendedLifetime(self) { done() } }
     }
   }
 }

@@ -12,5 +12,6 @@ let package = Package(
         .target(name: "SoundpostKit", dependencies: ["SoundpostClient"], linkerSettings: [.linkedLibrary("bsm")]),
         .executableTarget(name: "Soundpost", dependencies: ["SoundpostKit"]),
         .executableTarget(name: "soundpostctl", dependencies: ["SoundpostClient"]),
+        .testTarget(name: "SoundpostWindowTests", dependencies: ["Soundpost", "SoundpostKit"]),
         .testTarget(name: "SoundpostTests", dependencies: ["SoundpostKit", "SoundpostClient"])
     ], swiftLanguageModes: [.v5])

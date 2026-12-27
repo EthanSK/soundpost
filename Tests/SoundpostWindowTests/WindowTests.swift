@@ -1,0 +1,71 @@
+import SwiftUI
+import XCTest
+
+@testable import Soundpost
+@testable import SoundpostKit
+
+final class WindowTests: XCTestCase {
+  func testZoomBoundsAndReset() {
+    XCTAssertEqual(Zoom.limit(Int.min), 75)
+    XCTAssertEqual(Zoom.limit(Int.max), 175)
+    XCTAssertEqual(Zoom.change(175, by: 1), 175)
+    XCTAssertEqual(Zoom.change(75, by: -1), 75)
+    XCTAssertEqual(Zoom.change(95, by: 1), 100)
+    XCTAssertEqual(Zoom.change(105, by: -1), 100)
+    XCTAssertEqual(Zoom.change(100, by: 1), 110)
+    XCTAssertEqual(Zoom.change(100, by: -1), 90)
+  }
+
+  func testOnlyLatestPendingSnapshotSurvives() async {
+    let worker = ControlWorker()
+    for amount in 3...24 {
+      worker.changes.continuation.yield(
+        .init(
+          choice: .init(enabled: true, amount: amount), report: .init(), issue: nil,
+          settingsIssue: nil, running: true, editable: true))
+    }
+    worker.changes.continuation.finish()
+    var values: [Int] = []
+    for await state in worker.changes.stream { values.append(state.choice.amount) }
+    XCTAssertEqual(values, [24])
+  }
+
+  // Exercise actual native content with no runtime, sockets, app activation or playback.
+  @MainActor func testWindowReflowsWithoutMovingOrEnlargingItself() async throws {
+    _ = NSApplication.shared
+    let model = Coordinator()
+    model.running = true
+    model.editable = true
+    model.trusted = false
+    model.choice = .init(enabled: true, amount: 9, apps: true)
+    model.report.apps = (0..<8).map { index in
+      PlaybackApp(
+        id: String(index), name: String(repeating: "Long Name ", count: 6),
+        team: "EXAMPLE", sameDeveloper: false,
+        access: [.playbackMix: .waiting, .soundLevels: .allowed])
+    }
+    model.report.activity = model.report.apps.map {
+      ClientActivity(id: $0.id, name: $0.name, lastSeen: $0.id == "0" ? nil : Date())
+    }
+    let key = "dev.soundpost.preview." + UUID().uuidString
+    let suite = try XCTUnwrap(UserDefaults(suiteName: key))
+    defer { suite.removePersistentDomain(forName: key) }
+    let window = NSWindow(
+      contentRect: .init(x: 0, y: 0, width: 610, height: 520),
+      styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    let view = NSHostingView(rootView: ControlRoom(model: model).defaultAppStorage(suite))
+    window.contentView = view
+    for percent in [75, 100, 175, 100] {
+      suite.set(percent, forKey: Zoom.key)
+      for size in [NSSize(width: 360, height: 280), NSSize(width: 920, height: 780)] {
+        window.setContentSize(size)
+        await Task.yield()
+        view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(view.bounds.size, size)
+        XCTAssertFalse(window.isVisible)
+      }
+    }
+    XCTAssertEqual(model.choice.amount, 9)
+    XCTAssertEqual(model.report.apps.count, 8)
+  }
+}

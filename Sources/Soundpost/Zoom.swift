@@ -1,0 +1,74 @@
+import SwiftUI
+
+// “Zoom in and out” changes the controls, independently of the native window size.
+enum Zoom {
+  static let key = "WindowZoomPercent"
+  static let range = 75...175
+  static let step = 10
+  static func limit(_ value: Int) -> Int { min(range.upperBound, max(range.lowerBound, value)) }
+  static func change(_ value: Int, by direction: Int) -> Int {
+    let current = limit(value)
+    let next = limit(current + direction * step)
+    if (current < 100 && next > 100) || (current > 100 && next < 100) { return 100 }
+    return next
+  }
+}
+
+struct ZoomCommands: Commands {
+  @AppStorage(Zoom.key) private var percent = 100
+  var body: some Commands {
+    CommandGroup(after: .toolbar) {
+      Button("Zoom In") { percent = Zoom.change(percent, by: 1) }
+        .keyboardShortcut("=").disabled(percent >= Zoom.range.upperBound)
+      Button("Zoom Out") { percent = Zoom.change(percent, by: -1) }
+        .keyboardShortcut("-").disabled(percent <= Zoom.range.lowerBound)
+      Button("Actual Size") { percent = 100 }.keyboardShortcut("0")
+    }
+  }
+}
+
+struct ZoomControls: View {
+  @AppStorage(Zoom.key) private var percent = 100
+  var body: some View {
+    HStack(spacing: 0) {
+      Button {
+        percent = Zoom.change(percent, by: -1)
+      } label: {
+        Image(systemName: "minus").frame(width: 29, height: 28).contentShape(Rectangle())
+      }.disabled(percent <= Zoom.range.lowerBound).accessibilityLabel("Zoom out")
+        .help("Zoom out (⌘−)")
+      Button {
+        percent = 100
+      } label: {
+        Text("\(Zoom.limit(percent))%").monospacedDigit().font(.callout)
+          .frame(width: 48, height: 28).contentShape(Rectangle())
+      }.help("Return to 100% (⌘0)").accessibilityLabel("Actual size")
+        .accessibilityValue("\(Zoom.limit(percent)) percent")
+      Button {
+        percent = Zoom.change(percent, by: 1)
+      } label: {
+        Image(systemName: "plus").frame(width: 29, height: 28).contentShape(Rectangle())
+      }.disabled(percent >= Zoom.range.upperBound).accessibilityLabel("Zoom in")
+        .keyboardShortcut("+", modifiers: .command).help("Zoom in (⌘+)")
+    }.buttonStyle(.plain).background(.white.opacity(0.09), in: Capsule())
+  }
+}
+
+// Lay out once at the logical width. Tell ScrollView the full scaled height so
+// the last permission stays reachable and hit areas follow their controls.
+struct ZoomLayout: Layout {
+  let scale: CGFloat
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard let child = subviews.first else { return .zero }
+    let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 660
+    let size = child.sizeThatFits(.init(width: width / scale, height: nil))
+    return CGSize(width: width, height: ceil(size.height * scale))
+  }
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    subviews.first?.place(
+      at: bounds.origin, anchor: .topLeading,
+      proposal: .init(width: bounds.width / scale, height: nil))
+  }
+}

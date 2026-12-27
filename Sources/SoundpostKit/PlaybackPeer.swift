@@ -29,11 +29,12 @@ struct PlaybackPeer: Equatable {
     return running(guest)
   }
 
-  static func ownTeam() -> String {
+  static func ownTeam() -> String { signingTeam }
+  private static let signingTeam: String = {
     var code: SecCode?
     guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return "" }
     return running(code)?.team ?? ""
-  }
+  }()
 
   private static func running(_ code: SecCode) -> Self? {
     var disk: SecStaticCode?

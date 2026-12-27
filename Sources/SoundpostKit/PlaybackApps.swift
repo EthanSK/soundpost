@@ -78,10 +78,27 @@ struct PlaybackApps {
   func notAllowed(_ permission: PlaybackPermission) -> [String] {
     entries.filter { access($0, permission) != .allowed }.map(\.rule)
   }
+  // A signed command-line helper may have only an executable name. Show the
+  // product component alongside it when the verified identifier ends in that
+  // exact name. Never use a display label to identify a peer or grant access.
+  static func label(name: String, rule: String, team: String) -> String {
+    let prefix = "anchor apple generic and identifier \""
+    guard !team.isEmpty, rule.hasPrefix(prefix),
+      let identifier = rule.dropFirst(prefix.count).split(separator: "\"").first else { return name }
+    let parts = identifier.split(separator: ".")
+    guard parts.count >= 4, parts.last == Substring(name), let first = parts[parts.count - 2].first,
+      first.isUppercase else { return name }
+    let product = String(parts[parts.count - 2])
+    guard product.count <= 40, product != name else { return name }
+    let words = product.replacingOccurrences(of: "([a-z0-9])([A-Z])", with: "$1 $2", options: .regularExpression)
+    return "\(words) · \(name)"
+  }
+
   var rows: [PlaybackApp] {
     entries.map { entry in
       PlaybackApp(
-        id: PlaybackPeer.key(entry.rule), name: entry.name, team: entry.team,
+        id: PlaybackPeer.key(entry.rule),
+        name: Self.label(name: entry.name, rule: entry.rule, team: entry.team), team: entry.team,
         sameDeveloper: !team.isEmpty && entry.team == team,
         access: Dictionary(uniqueKeysWithValues: entry.asked.map { ($0, access(entry, $0)) }))
     }
