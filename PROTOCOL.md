@@ -63,7 +63,7 @@ Soundpost observes up to 16 names only while checking replies. For 320 ms after 
 
 ## Microphone filters
 
-The optional filters in SoundpostClient run inside the requesting app. They have **no socket operation**. The host app supplies matching samples from its own authorised inputs. It keeps the mic and reference on the same clock, clears history when routes change and handles missing audio. Soundpost never requests mic access, opens a client's files or receives its samples.
+The optional filters in SoundpostClient run inside the requesting app. They work independently of the playback service. The filtering app supplies matching samples from an authorised input or a local playback feed. It keeps the mic and reference on the same clock, clears history when routes change and handles missing audio. Soundpost never requests mic access, opens a client's files or receives its samples.
 
 Use `MicrophoneFilters.run` with a typed `MicrophoneFilterPlugin`. The plug-in receives the current Soundpost settings and returns a result to that caller alone. A plug-in is compiled with the app. There is no dynamic code loader.
 
@@ -72,3 +72,19 @@ Use `MicrophoneFilters.run` with a typed `MicrophoneFilterPlugin`. The plug-in r
 * `CommandSourceFilter` compares a phrase with a specific 8 kHz mono source. A command needs matching syllables at a consistent delay. Never substitute a mix of all players or trust a call indicator as evidence.
 
 Soundpost owns the two tuning switches. Clients read its defaults on first use and refresh when the host signals a change. A notification has no audio or settings payload. A client can keep working while the host is closed. Turning a switch on cannot open a device, enable another app's feature or grant access to an audio stream.
+
+## Speaker audio
+
+For an overall microphone level, read `SpeakerSource.current` when comparing sound. A change of source invalidates the learned delay and room path. For `.mac`, use your existing playback reference. For `.device` or `.external`, keep a `SpeakerReferenceInput` while filtering. Consume or copy the stereo block during the callback, without blocking or allocating on an audio thread. Release the input on a device change or when filtering stops. `SpeakerSourceFallback` responds immediately to a failed input and waits half a second on interrupted data or recovery. Use the fallback only if the app already has permission. If neither source is usable, pass the microphone level unchanged.
+
+Choose a stereo loopback pair that contains the speaker mix alone. The device reader verifies the saved device ID, channel map and names. An interface’s mixer can change the signal without changing those names. Check the mix when changing its routing. Never use a general speaker mix to decide which app issued a command.
+
+For **App or script**, run the [example publisher](Integration/speaker-reference.py) yourself. Pipe already available live stereo PCM into it. Soundpost never executes scripts. The publisher listens at the address displayed in the app, also available as `SpeakerSource.socket`. This is a local feed for the current account. Any process running as that user could supply or read it. Use trusted producers and never include microphone audio. Each receiving app connects only while using this source. No audio goes back.
+
+Send 10 ms blocks in real time, including silence. Each block starts with ASCII SPR1, a 32-bit unsigned frame count, the 64-bit floating-point sample rate in Hz and a 64-bit floating-point timestamp in seconds from CLOCK_UPTIME_RAW at the end of the block. Follow with interleaved left/right 32-bit floats, all fields little-endian. The consumer rejects malformed data and drops stale samples. See the example for limits.
+
+### Live readings
+
+Call `FilterReporter.record` on your measuring queue with a `FilterReading` per comparison. Report measured input, post-playback and final levels in dBFS, excluding any display gate or brightness floor. The reporter averages power over about 200 ms. Use waiting or unavailable without levels when measurement is impossible. Call `stop()` as soon as filtering ends.
+
+Soundpost accepts these numbers only from signed apps with an allowed playback mix, levels or reply activity permission while app connections are on. It checks the connecting process and retains only a fresh reading in memory. Closing a connection, revoking access or turning connections off removes the readings. Soundpost receives no microphone samples. No output device or system microphone is changed.

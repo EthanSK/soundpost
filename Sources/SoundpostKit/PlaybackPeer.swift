@@ -104,3 +104,16 @@ struct PlaybackPeer: Equatable {
     return text.isEmpty ? nil : String(text.prefix(60))
   }
 }
+
+extension PlaybackApp {
+  /// A reading identifies its sender through the same code requirement as App Access.
+  /// Permission to play a short sound alone never grants a filter connection.
+  public var canReportFilter: Bool {
+    [.playbackMix, .soundLevels, .replyActivity].contains { access[$0] == .allowed }
+  }
+  public static func filterSender(_ fd: Int32, permitted: Set<String>) -> String? {
+    guard let peer = PlaybackPeer.connected(fd) else { return nil }
+    let id = PlaybackPeer.key(peer.rule)
+    return permitted.contains(id) ? id : nil
+  }
+}

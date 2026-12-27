@@ -33,7 +33,7 @@ struct ControlRoom: View {
         ZoomControls()
       }.padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 12)
       ScrollViewReader { proxy in
-        HStack(spacing: 18) {
+        HStack(spacing: 12) {
           Button("Spotify") { proxy.scrollTo("Spotify", anchor: .top) }.help(
             "Jump to Spotify settings.")
           Button("Sources") { proxy.scrollTo("Audio Sources", anchor: .top) }.help(
@@ -42,6 +42,7 @@ struct ControlRoom: View {
             proxy.scrollTo("App Access", anchor: .top)
           }
           .help("Review connections, requests and permissions.")
+          Button("Mic") { proxy.scrollTo("Filter Mac audio", anchor: .top) }.help("Show microphone levels and filtering.")
           Button("Chimes") { proxy.scrollTo("Short sounds", anchor: .top) }.help(
             "Jump to short sound notifications.")
         }.font(.callout).buttonStyle(.plain).foregroundStyle(amber)
@@ -110,6 +111,10 @@ struct ControlRoom: View {
         SourceList(model: model)
       }
       section("Filter Mac audio", "mic", narrow) {
+        LiveFilter(levels: model.levels, apps: model.report.apps, enabled: model.running && model.choice.apps)
+        Divider()
+        ReferencePicker()
+        Divider()
         MicrophoneControls(check: model.filterCheck)
         FilterCheckView(check: model.filterCheck)
       }
@@ -169,7 +174,7 @@ private struct MicrophoneControls: View {
       Text("Keep sounds like a fan from lighting up the microphone light in Lights Action.")
         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       Text(
-        "These settings apply when the apps filter Mac audio. Your microphone and calls stay the same."
+        "The playback source applies to apps that check overall sound levels. Hey Mac still checks Codex separately for voice commands."
       )
       .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }

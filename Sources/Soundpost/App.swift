@@ -28,6 +28,7 @@ import SwiftUI
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+  let levels = FilterLevels()
   lazy var filterCheck = FilterCheck(
     defaults: .standard,
     build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
@@ -114,6 +115,7 @@ import SwiftUI
           self.running = state.running
           if state.running { self.filterCheck.record(connection: true) }
         }
+        self.levels.update(active: state.running && state.choice.apps, apps: state.report.apps)
         if self.editable != state.editable { self.editable = state.editable }
         if self.retryRequested {
           self.retryRequested = false
@@ -164,6 +166,7 @@ import SwiftUI
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard !terminating else { return .terminateLater }
     terminating = true
+    levels.update(active: false, apps: [])
     if let zoomMonitor { NSEvent.removeMonitor(zoomMonitor) }
     worker.queue.async { [worker] in
       worker.stop { DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: true) } }
