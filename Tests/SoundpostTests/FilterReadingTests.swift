@@ -8,6 +8,42 @@ import XCTest
 final class FilterReadingTests: XCTestCase {
   private var now: Double { ProcessInfo.processInfo.systemUptime }
 
+  func testLoopbackCanFollowTheOutputAndKeepTheSavedChannels() throws {
+    let old = Data(#"{"mode":"device","deviceUID":"a","channelNames":["L","R"],"left":2,"right":3}"#.utf8)
+    var device = try JSONDecoder().decode(SpeakerSource.self, from: old)
+    XCTAssertEqual(device.resolved(forOutputUID: "b").mode, .device)
+    device.onlyWhenOutput = true
+    XCTAssertEqual(device.resolved(forOutputUID: "a"), device)
+    XCTAssertEqual(device.resolved(forOutputUID: "b").mode, .mac)
+    XCTAssertEqual(device.resolved(forOutputUID: nil).mode, .mac)
+    XCTAssertEqual(device.resolved(forOutputUID: "a").right, 3)
+    device.mode = .external
+    XCTAssertEqual(device.resolved(forOutputUID: "b"), device)
+  }
+
+  func testPlaybackSourceLevelIsSeparateFromRemovedSound() throws {
+    var window = FilterWindow()
+    var sample = reading(1, .clear, input: -18, after: -18, delay: nil)
+    XCTAssertNil(try JSONDecoder().decode(FilterReading.self, from: JSONEncoder().encode(sample)).reference)
+    sample.reference = -10
+    sample.otherOutput = true
+    XCTAssertNil(window.add(sample))
+    sample.reference = -110
+    sample.at = 1.21
+    let result = try XCTUnwrap(window.add(sample))
+    XCTAssertEqual(try XCTUnwrap(result.reference), -13, accuracy: 0.1)
+    XCTAssertEqual(result.playbackReduction, 0)
+    XCTAssertTrue(result.isValid)
+    sample.reference = .nan
+    XCTAssertFalse(sample.isValid)
+    sample.reference = -60
+    sample.source = .device
+    XCTAssertFalse(sample.isValid)
+    sample.otherOutput = nil
+    sample.at = 1.43
+    XCTAssertEqual(window.add(sample)?.reference, -60)
+  }
+
   private func reading(
     _ at: Double, _ state: FilterReading.State = .playback, input: Double = -20,
     after: Double = -40, output: Double? = nil, delay: Int? = 46,

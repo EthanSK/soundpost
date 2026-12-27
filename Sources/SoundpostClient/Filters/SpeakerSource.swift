@@ -22,7 +22,19 @@ public struct SpeakerSource: Codable, Equatable, Sendable {
   /// The exact left and right values from `inputChannelNames(deviceUID:)`.
   /// If the device later reports different names, the choice is not opened.
   public var channelNames = [String]()
+  /// Optional so saved choices from earlier versions stay pinned to their input.
+  public var onlyWhenOutput: Bool?
   public init() {}
+
+  /// Ethan’s loopback follows an interface, while his Mac sometimes plays through
+  /// a different speaker. A live input alone does not establish the output route.
+  /// A separate mixer or a script may intentionally follow every output.
+  public func resolved(forOutputUID uid: String?) -> Self {
+    guard mode == .device, onlyWhenOutput == true, uid != deviceUID else { return self }
+    var result = self
+    result.mode = .mac
+    return result
+  }
 
   /// A device needs two different named channels. Other modes ignore those
   /// fields, so a device can stay remembered while Mac playback is in use.

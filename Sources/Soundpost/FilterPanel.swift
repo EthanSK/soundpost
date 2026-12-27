@@ -167,6 +167,14 @@ struct ReferencePicker: View {
         Text(
           "Choose the two loopback channels that carry your speakers. Leave your microphone out of that mix."
         )
+        Toggle("Use loopback only when this device plays Mac audio", isOn: Binding(
+          get: { draft.onlyWhenOutput == true },
+          set: { draft.onlyWhenOutput = $0 ? true : nil }
+        ))
+        Text(draft.onlyWhenOutput == true
+          ? "Switching to another output uses Mac playback until you switch back."
+          : "Keep using this pair even if your Mac plays through another output.")
+          .foregroundStyle(.secondary)
         Button(scanning ? "Looking for devices…" : "Refresh devices", action: scan).disabled(
           scanning)
       } else if draft.mode == .external {
@@ -262,13 +270,19 @@ struct LiveFilter: View {
             Text(app.name).bold()
             Text(Self.status(reading.state) + (reading.delayMs.map { " · \($0) ms delay" } ?? ""))
             if reading.state.isMeasured {
-              if reading.requested != reading.source {
+              if reading.otherOutput == true {
+                Text("Using Mac playback. This interface isn’t the current output.")
+                  .foregroundStyle(.secondary)
+              } else if reading.requested != reading.source {
                 Text(
                   "Using \(reading.source.label) while \(reading.requested.label) is unavailable."
                 )
                 .foregroundStyle(.orange)
               } else {
                 Text(reading.source.label).foregroundStyle(.secondary)
+              }
+              if let reference = reading.reference {
+                level("Playback source", reference)
               }
               level("Microphone", reading.input)
               level("After playback", reading.afterPlayback, reduction: reading.playbackReduction)

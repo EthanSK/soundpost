@@ -25,6 +25,8 @@ Resize the main window from any edge or corner. Use the **−** and **+** button
 
 Choose **Mic** to see the microphone level, what remains after matching playback, and what remains after reducing steady noise. Each reduction is measured against the previous stage. Compatible apps send numbers only.
 
+The **Playback source** meter shows the sound being compared. A moving meter with 0 dB removed means the microphone filter found no matching sound to remove. You can set loopback to follow one output. When you switch to other speakers, the app uses Mac playback until you switch back.
+
 Under **Sound to remove**, choose Mac playback, an interface’s stereo loopback channels, or a [trusted local app or script](PROTOCOL.md#speaker-audio). Use a speaker mix without your microphone. Click **Apply source**. The filter tries Mac playback if the selected source stops. Voice commands still use a specific app’s sound.
 
 **Audio Sources** shows apps the engine is already handling. Each row names the integration using it, any requested delay or volume boost, and its recent sound level. Expand a row to see where the request came from. A delay marked “set to” is configured. “Delayed by” means the engine reports it active.

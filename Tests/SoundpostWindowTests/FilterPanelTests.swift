@@ -34,7 +34,8 @@ final class FilterPanelTests: XCTestCase {
     XCTAssertTrue(client.canReportFilter)
     let reading = FilterReading(
       at: ProcessInfo.processInfo.systemUptime, requested: .device,
-      source: .mac, state: .mixed, input: -16, afterPlayback: -24, output: -25, delayMs: 26)
+      source: .mac, state: .mixed, input: -16, afterPlayback: -24, output: -25, delayMs: 26,
+      reference: -17, otherOutput: true)
     XCTAssertEqual(reading.playbackReduction, 8)
     XCTAssertEqual(reading.noiseReduction, 1)
     for width in [188.0, 460.0] {

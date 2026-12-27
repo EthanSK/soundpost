@@ -75,7 +75,7 @@ Soundpost owns the two tuning switches. Clients read its defaults on first use a
 
 ## Speaker audio
 
-For an overall microphone level, read `SpeakerSource.current` when comparing sound. A change of source invalidates the learned delay and room path. For `.mac`, use your existing playback reference. For `.device` or `.external`, keep a `SpeakerReferenceInput` while filtering. Consume or copy the stereo block during the callback, without blocking or allocating on an audio thread. Release the input on a device change or when filtering stops. `SpeakerSourceFallback` responds immediately to a failed input and waits half a second on interrupted data or recovery. Use the fallback only if the app already has permission. If neither source is usable, pass the microphone level unchanged.
+For an overall microphone level, read `SpeakerSource.current` and call `resolved(forOutputUID:)` with the default output’s device UID. Recheck after each route change. When `onlyWhenOutput` is on, the app uses Mac playback on other outputs or while the route is unknown. Keep the saved choice intact. A change of source invalidates the learned delay and room path. For `.mac`, use your existing playback reference. For `.device` or `.external`, keep a `SpeakerReferenceInput` while filtering. Consume or copy the stereo block during the callback, without blocking or allocating on an audio thread. Release the input on a device change or when filtering stops. `SpeakerSourceFallback` responds immediately to a failed input and waits half a second on interrupted data or recovery. Use the fallback only if the app already has permission. If neither source is usable, pass the microphone level unchanged.
 
 Choose a stereo loopback pair that contains the speaker mix alone. The device reader verifies the saved device ID, channel map and names. An interface’s mixer can change the signal without changing those names. Check the mix when changing its routing. Never use a general speaker mix to decide which app issued a command.
 
@@ -84,6 +84,8 @@ For **App or script**, run the [example publisher](Integration/speaker-reference
 Send 10 ms blocks in real time, including silence. Each block starts with ASCII SPR1, a 32-bit unsigned frame count, the 64-bit floating-point sample rate in Hz and a 64-bit floating-point timestamp in seconds from CLOCK_UPTIME_RAW at the end of the block. Follow with interleaved left/right 32-bit floats, all fields little-endian. The consumer rejects malformed data and drops stale samples. See the example for limits.
 
 ### Live readings
+
+Set `requested` to the saved mode, `source` to the mode in use and `otherOutput` to true when the output choice caused a switch. For measured windows, `reference` optionally reports the louder playback channel’s mean power in dBFS. Omit it if unknown. A high playback level does not establish a microphone match.
 
 Call `FilterReporter.record` on your measuring queue with a `FilterReading` per comparison. Report measured input, post-playback and final levels in dBFS, excluding any display gate or brightness floor. The reporter averages power over about 200 ms. Use waiting or unavailable without levels when measurement is impossible. Call `stop()` as soon as filtering ends.
 

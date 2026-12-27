@@ -37,10 +37,15 @@ public struct FilterReading: Codable, Equatable, Sendable {
   public var output: Double?
   /// Milliseconds from the playback signal to the microphone. Nil without a match.
   public var delayMs: Int?
+  /// Level of the louder playback channel, independent of any microphone match.
+  public var reference: Double?
+  /// The selected interface isn't the current Mac output.
+  public var otherOutput: Bool?
 
   public init(
     at: Double, requested: SpeakerSource.Mode, source: SpeakerSource.Mode, state: State,
-    input: Double? = nil, afterPlayback: Double? = nil, output: Double? = nil, delayMs: Int? = nil
+    input: Double? = nil, afterPlayback: Double? = nil, output: Double? = nil, delayMs: Int? = nil,
+    reference: Double? = nil, otherOutput: Bool? = nil
   ) {
     self.at = at
     self.requested = requested
@@ -50,6 +55,8 @@ public struct FilterReading: Codable, Equatable, Sendable {
     self.afterPlayback = afterPlayback
     self.output = output
     self.delayMs = delayMs
+    self.reference = reference
+    self.otherOutput = otherOutput
   }
 
   /// Measured dB removed by the playback comparison. Never negative.
@@ -77,7 +84,11 @@ public struct FilterReading: Codable, Equatable, Sendable {
   var isValid: Bool {
     let levels = [input, afterPlayback, output]
     guard at.isFinite, (0...4000).contains(delayMs ?? 0) else { return false }
-    guard state.isMeasured else { return levels.allSatisfy { $0 == nil } && delayMs == nil }
+    if otherOutput == true && (requested != .device || source != .mac) { return false }
+    if let reference, !(-300.0...30.0).contains(reference) { return false }
+    guard state.isMeasured else {
+      return levels.allSatisfy { $0 == nil } && delayMs == nil && reference == nil
+    }
     return levels.allSatisfy { level in
       guard let level else { return false }
       return (-300.0...30.0).contains(level)
@@ -93,6 +104,8 @@ struct FilterWindow {
   private var input = 0.0
   private var remaining = 0.0
   private var output = 0.0
+  private var reference = 0.0
+  private var referenceCount = 0
   private var delays = [Int]()
   private var playback = 0
   private var mixed = 0
@@ -102,7 +115,7 @@ struct FilterWindow {
     guard reading.at.isFinite else { return nil }
     if let latest,
       reading.at < latest.at || reading.at - latest.at > 1 || reading.source != latest.source
-        || reading.requested != latest.requested
+        || reading.requested != latest.requested || reading.otherOutput != latest.otherOutput
     {
       // Never average two sources. Keep the start so a switch cannot send faster.
       let previous = reading.at < latest.at ? nil : start
@@ -119,6 +132,10 @@ struct FilterWindow {
       input += pow(10, before / 10)
       remaining += pow(10, left / 10)
       output += pow(10, after / 10)
+      if let value = reading.reference {
+        reference += pow(10, value / 10)
+        referenceCount += 1
+      }
       if let delay = reading.delayMs { delays.append(delay) }
       switch reading.state {
       case .playback: playback += 1
@@ -149,6 +166,8 @@ struct FilterWindow {
     return FilterReading(
       at: reading.at, requested: reading.requested, source: reading.source, state: state,
       input: level(input), afterPlayback: level(remaining), output: level(output),
-      delayMs: delays.isEmpty ? nil : delays.sorted()[delays.count / 2])
+      delayMs: delays.isEmpty ? nil : delays.sorted()[delays.count / 2],
+      reference: referenceCount == count ? level(reference) : nil,
+      otherOutput: reading.otherOutput)
   }
 }
