@@ -4,6 +4,7 @@ import Foundation
 public enum PlaybackLink {
   public static let version = 1
   public static let lineLimit = 4096
+  public static let feedTimeout: TimeInterval = 2
   public static var socket: URL {
     FileManager.default.homeDirectoryForCurrentUser
       .appendingPathComponent("Library/Application Support/LumaBeat/playback.sock")

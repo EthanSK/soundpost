@@ -5,6 +5,62 @@ import XCTest
 @testable import SoundpostKit
 
 final class PlaybackRecoveryTests: XCTestCase {
+  func testSlowMeterScanDoesNotDropDelayedMusic() throws {
+    let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+      .appendingPathComponent(".build.noindex/t-" + UUID().uuidString.prefix(8))
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let peer = PlaybackPeer(rule: "fixture", name: "Meter", team: "same")
+    var changes = [Int?]()
+    let service = PlaybackService(
+      holding: try PlaybackHost(directory: directory), host: "Test", board: PlaybackBoard(),
+      team: peer.team, identify: { fd in
+        var size: Int32 = 4096
+        XCTAssertEqual(setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &size, socklen_t(MemoryLayout.size(ofValue: size))), 0)
+        return peer
+      },
+      serve: { changes.append($0.mix.delays[.music]) })
+    XCTAssertTrue(service.start())
+    defer { service.stop() }
+    service.allow(true)
+    let client = try PlaybackClient(
+      socket: directory.appendingPathComponent("playback.sock"), timeout: PlaybackLink.feedTimeout)
+    let request: [String: Any] = [
+      "id": "lights", "players": ["com.spotify.client"],
+      "spotifyDelay": true, "spotifyDelayMs": 1580,
+    ]
+    XCTAssertEqual(try client.request("mix", request).state, "approval")
+    let id = PlaybackPeer.key(peer.rule)
+    service.choose(id, .playbackMix, true)
+    XCTAssertTrue(try client.request("mix", request).ok)
+    // The renderer can be busy discovering devices for longer than a feed read.
+    // A live connection must survive without inventing level or call evidence.
+    let clock = ProcessInfo.processInfo
+    let start = clock.systemUptime
+    repeat {
+      let event = try client.next()
+      XCTAssertEqual(event["event"] as? String, "mix")
+      XCTAssertEqual(event["id"] as? String, "lights")
+      XCTAssertEqual(event["heartbeat"] as? Bool, true)
+      XCTAssertEqual(Set(event.keys), ["id", "v", "event", "heartbeat"])
+    } while clock.systemUptime - start <= PlaybackLink.feedTimeout
+    service.forward(["at": clock.systemUptime, "health": ["spotifyDelayActiveMs": 1580]])
+    let resumed = try client.next()
+    XCTAssertEqual((resumed["health"] as? [String: Int])?["spotifyDelayActiveMs"], 1580)
+    // Fill the socket without reading. A separate request on the service
+    // queue proves the burst finished before this client starts reading.
+    let control = try PlaybackClient(socket: directory.appendingPathComponent("playback.sock"), timeout: 2)
+    for _ in 0..<300 { service.forward(["bands": ["com.spotify.client": [0.1, 0.2, 0.3, 1.0]]]) }
+    _ = try control.status()
+    var delivered = 0
+    while try client.next()["heartbeat"] == nil { delivered += 1 }
+    XCTAssertGreaterThan(delivered, 0)
+    XCTAssertLessThan(delivered, 300)
+    service.choose(id, .playbackMix, false)
+    XCTAssertEqual(try client.next()["event"] as? String, "ended")
+    service.stop()
+    XCTAssertEqual(changes, [1580, nil])
+  }
+
   func testStalledDeviceResumesAtUnity() {
     for rate in [44100, 48000, 96000] {
       let gain = PlaybackGain(rate: Double(rate))

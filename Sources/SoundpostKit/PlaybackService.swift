@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import OSLog
 import SoundpostClient
 
 public final class PlaybackService: @unchecked Sendable {
@@ -105,6 +106,8 @@ public final class PlaybackService: @unchecked Sendable {
     var mix: Mix?
     var lastActivity: Int?
     var heardAt: Double = 0
+    var lastMixSent = 0.0
+    var lastReadingSent = 0.0
     var open = true
     init(_ fd: Int32, _ peer: PlaybackPeer, _ source: DispatchSourceRead, _ now: TimeInterval) {
       self.fd = fd
@@ -152,6 +155,7 @@ public final class PlaybackService: @unchecked Sendable {
   private var report = Report()
   private var activity = ClientActivityLog()
   private var meter: DispatchSourceTimer?
+  private var mixHeartbeat: DispatchSourceTimer?
   private var housekeeping: DispatchSourceTimer?
   private var heard = [AudioSource: TimeInterval]()
   private var path: String {
@@ -186,6 +190,7 @@ public final class PlaybackService: @unchecked Sendable {
     listener?.cancel()
     for connection in connections { connection.source.cancel() }
     meter?.cancel()
+    mixHeartbeat?.cancel()
     housekeeping?.cancel()
   }
 
@@ -547,6 +552,8 @@ public final class PlaybackService: @unchecked Sendable {
     }
     c.hook = (id, permission)
     c.lastActivity = nil
+    c.lastMixSent = now
+    c.lastReadingSent = c.lastMixSent
     updateDemand()
     reply(c, id, "listening", ok: true)
   }
@@ -610,7 +617,7 @@ public final class PlaybackService: @unchecked Sendable {
           }
           out["id"] = id
           out["event"] = "mix"
-          send(out, to: c)
+          sendMix(out, to: c)
         }
       }
     }
@@ -759,7 +766,58 @@ public final class PlaybackService: @unchecked Sendable {
     started(rule.dip)
   }
 
+  // Slow Core Audio discovery can stall the meter queue while audio callbacks
+  // keep playing. Timing out the mix would discard that audio and refill the
+  // entire delay on reconnect (the Spotify “stutter”). Keep transport liveness
+  // independent of the readings. Never replay old audio, levels or call state.
+  private func updateMixHeartbeat() {
+    guard listener != nil, enabled, connections.contains(where: { $0.mix != nil }) else {
+      mixHeartbeat?.cancel()
+      mixHeartbeat = nil
+      return
+    }
+    guard mixHeartbeat == nil else { return }
+    let interval = PlaybackLink.feedTimeout / 4
+    let timer = DispatchSource.makeTimerSource(queue: queue)
+    timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .milliseconds(50))
+    timer.setEventHandler { [weak self] in
+      guard let self else { return }
+      let time = self.now
+      for c in self.connections where c.mix != nil && time - c.lastMixSent >= interval {
+        guard let (id, permission) = c.hook, self.hookRefusal(c, permission) == nil else { continue }
+        self.sendMix(["id": id, "event": "mix", "heartbeat": true], to: c)
+      }
+    }
+    mixHeartbeat = timer
+    timer.resume()
+  }
+
+  private static let mixLog = Logger(subsystem: "com.ethansk.Soundpost", category: "Mix")
+  private func sendMix(_ fields: [String: Any], to connection: Connection) {
+    guard connection.open else { return }
+    let time = now
+    // Meter data is replaceable. A full socket can skip a reading, but a
+    // partial line, a closed peer or a stalled reader must still disconnect.
+    switch writeLine(fields, connection.fd) {
+    case .sent:
+      connection.lastMixSent = time
+      if fields["heartbeat"] == nil {
+        let gap = time - connection.lastReadingSent
+        if gap >= PlaybackLink.feedTimeout {
+          Self.mixLog.notice("Mix resumed on the same connection after \(Int(gap * 1000)) ms")
+        }
+        connection.lastReadingSent = time
+      }
+    case .full where time - connection.lastMixSent < PlaybackLink.feedTimeout:
+      break
+    default:
+      Self.mixLog.info("Mix write failed, releasing the subscription")
+      close(connection)
+    }
+  }
+
   private func updateDemand() {
+    updateMixHeartbeat()
     var next = PlaybackDemand()
     if enabled && listener != nil {
       next.dips = apps.anyAllowed(.lowerSpotify)
@@ -854,13 +912,21 @@ public final class PlaybackService: @unchecked Sendable {
     if connection.open && !write(fields, connection.fd) { close(connection) }
   }
   @discardableResult private func write(_ fields: [String: Any], _ fd: Int32) -> Bool {
+    writeLine(fields, fd) == .sent
+  }
+  private enum Delivery { case sent, full, failed }
+  private func writeLine(_ fields: [String: Any], _ fd: Int32) -> Delivery {
     var fields = fields
     fields["v"] = PlaybackLink.version
     if fields["event"] == nil { fields["host"] = host }
     guard var line = try? JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
-    else { return false }
+    else { return .failed }
     line.append(10)
-    return line.withUnsafeBytes { Darwin.send(fd, $0.baseAddress, $0.count, 0) } == line.count
+    return line.withUnsafeBytes {
+      let sent = Darwin.send(fd, $0.baseAddress, $0.count, 0)
+      if sent < 0 && errno == EAGAIN { return .full }
+      return sent == line.count ? .sent : .failed
+    }
   }
 
   private func publish() {

@@ -18,7 +18,7 @@ public final class PlaybackFeed: @unchecked Sendable {
       var attempts = 0
       while self?.cancelled == false {
         do {
-          let client = try PlaybackClient(timeout: operation == "levels" ? 60 : 2)
+          let client = try PlaybackClient(timeout: operation == "levels" ? 60 : PlaybackLink.feedTimeout)
           guard self?.attach(client) == true else { return }
           var fields = options
           fields["id"] = "feed"
