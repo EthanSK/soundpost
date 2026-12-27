@@ -10,7 +10,7 @@ let package = Package(
     targets: [
         .target(name: "SoundpostClient"),
         .target(name: "SoundpostKit", dependencies: ["SoundpostClient"], linkerSettings: [.linkedLibrary("bsm")]),
-        .executableTarget(name: "Soundpost", dependencies: ["SoundpostKit"]),
+        .executableTarget(name: "Soundpost", dependencies: ["SoundpostKit", "SoundpostClient"]),
         .executableTarget(name: "soundpostctl", dependencies: ["SoundpostClient"]),
         .testTarget(name: "SoundpostWindowTests", dependencies: ["Soundpost", "SoundpostKit"]),
         .testTarget(name: "SoundpostTests", dependencies: ["SoundpostKit", "SoundpostClient"])

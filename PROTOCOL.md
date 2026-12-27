@@ -48,3 +48,15 @@ defaults delete com.ethansk.Soundpost CueNotifications
 ```
 
 Soundpost observes up to 16 names only while checking replies. For 320 ms after a cue, a new reply needs about 180 ms of sustained audio instead of 100 ms. Existing speech continues. Hints cannot start capture, lower music, grant access or run commands. The sender is unverified, so do not use a notification for authorization. No notification content or cue timing is sent to clients.
+
+## Microphone filters
+
+The optional filters in SoundpostClient run inside the requesting app. They have **no socket operation**. The host app supplies matching samples from its own authorised inputs. It keeps the mic and reference on the same clock, clears history when routes change and handles missing audio. Soundpost never requests mic access, opens a client's files or receives its samples.
+
+Use `MicrophoneFilters.run` with a typed `MicrophoneFilterPlugin`. The plug-in receives the current Soundpost settings and returns a result to that caller alone. A plug-in is compiled with the app. There is no dynamic code loader.
+
+* `LightLevelFilter` takes a 4 kHz reference and mic window. Hold out the end to check a new sound. Only retry reflections near a confirmed path. `RoomNoise` estimates a steady floor from a full-band power envelope. Keep one instance per mic and reset on input changes.
+* `NearbySpeechFilter` compares simultaneous 8 kHz windows and returns the remaining waveform, power and match location. Only the caller decides when nearby speech pauses a video.
+* `CommandSourceFilter` compares a phrase with a specific 8 kHz mono source. A command needs matching syllables at a consistent delay. Never substitute a mix of all players or trust a call indicator as evidence.
+
+Soundpost owns the two tuning switches. Clients read its defaults on first use and refresh when the host signals a change. A notification has no audio or settings payload. A client can keep working while the host is closed. Turning a switch on cannot open a device, enable another app's feature or grant access to an audio stream.

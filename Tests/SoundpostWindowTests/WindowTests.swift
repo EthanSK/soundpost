@@ -5,6 +5,29 @@ import XCTest
 @testable import SoundpostKit
 
 final class WindowTests: XCTestCase {
+  @MainActor func testFilterCheckExpiresAndDoesNotRestart() throws {
+    let key = "dev.soundpost.test." + UUID().uuidString
+    let prefs = try XCTUnwrap(UserDefaults(suiteName: key))
+    defer { prefs.removePersistentDomain(forName: key) }
+    let now = Date()
+    let check = FilterCheck(defaults: prefs, build: "1", start: true, now: now)
+    check.record(connection: true)
+    check.record(connection: false)
+    XCTAssertEqual(check.changes, 1)
+    XCTAssertEqual(check.connections, 1)
+    let end = try XCTUnwrap(check.deadline)
+    XCTAssertEqual(end.timeIntervalSince(now), 10800, accuracy: 0.01)
+    let other = FilterCheck(defaults: prefs, build: "1", start: true, now: now.addingTimeInterval(1))
+    XCTAssertEqual(other.deadline, end)
+    check.expire(at: end)
+    XCTAssertEqual(check.connections, 0)
+    XCTAssertEqual(check.changes, 0)
+    XCTAssertNil(check.deadline)
+    other.stop()
+    XCTAssertNil(FilterCheck(defaults: prefs, build: "1", start: true).deadline)
+    XCTAssertNil(FilterCheck(defaults: prefs, build: "2", start: false).deadline)
+  }
+
   @MainActor func testMouseAndKeyboardZoomEvents() throws {
     let key = "dev.soundpost.keys." + UUID().uuidString
     let suite = try XCTUnwrap(UserDefaults(suiteName: key))

@@ -1,4 +1,5 @@
 import AppKit
+@_spi(SoundpostHost) import SoundpostClient
 import SoundpostKit
 import SwiftUI
 
@@ -107,6 +108,10 @@ struct ControlRoom: View {
       section("Audio Sources", "waveform", narrow) {
         SourceList(model: model)
       }
+      section("Filter Mac audio", "mic", narrow) {
+        MicrophoneControls(check: model.filterCheck)
+        FilterCheckView(check: model.filterCheck)
+      }
       section("App Access", "app.connected.to.app.below.fill", narrow) {
         ConnectionControls(model: model)
         if !model.report.apps.isEmpty {
@@ -145,6 +150,32 @@ struct ControlRoom: View {
     .frame(maxWidth: .infinity, alignment: .leading).padding(narrow ? 10 : 16)
     .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 15))
     .overlay(RoundedRectangle(cornerRadius: 15).stroke(.white.opacity(0.09))).id(title)
+  }
+}
+
+private struct MicrophoneControls: View {
+  let check: FilterCheck
+  @State private var settings = MicrophoneFilterSettings.current
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Toggle("Check for extra reflections", isOn: $settings.reflections)
+      Text(
+        "Lights Action and Hey Mac check for more of the sound that bounces off the walls when you use speakers."
+      )
+      .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      Divider()
+      Toggle("Reduce steady background noise", isOn: $settings.background)
+      Text("Keep sounds like a fan from lighting up the microphone light in Lights Action.")
+        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      Text(
+        "These settings apply when the apps filter Mac audio. Your microphone and calls stay the same."
+      )
+      .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+    .onChange(of: settings) { _, updated in
+      updated.save()
+      check.record(connection: false)
+    }
   }
 }
 

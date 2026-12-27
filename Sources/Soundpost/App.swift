@@ -28,6 +28,10 @@ import SwiftUI
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+  lazy var filterCheck = FilterCheck(
+    defaults: .standard,
+    build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
+    start: CommandLine.arguments.contains("--check-filter-settings"))
   @Published var choice = ReplyPlaybackChoice.initial
   @Published var meters = PlaybackMeters()
   @Published var report = PlaybackService.Report()
@@ -89,6 +93,7 @@ import SwiftUI
   }
   func applicationDidBecomeActive(_ notification: Notification) { refreshSystem() }
   func applicationDidFinishLaunching(_ notification: Notification) {
+    _ = filterCheck
     worker.connected = { [weak self] meters in
       DispatchQueue.main.async { self?.meters = meters }
     }
@@ -105,7 +110,10 @@ import SwiftUI
         if self.report != state.report { self.report = state.report }
         if self.issue != state.issue { self.issue = state.issue }
         if self.settingsIssue != state.settingsIssue { self.settingsIssue = state.settingsIssue }
-        if self.running != state.running { self.running = state.running }
+        if self.running != state.running {
+          self.running = state.running
+          if state.running { self.filterCheck.record(connection: true) }
+        }
         if self.editable != state.editable { self.editable = state.editable }
         if self.retryRequested {
           self.retryRequested = false

@@ -21,6 +21,8 @@ Resize the main window from any edge or corner. Use the **−** and **+** button
 
 ### See what is playing
 
+**Filter Mac audio** adjusts the microphone checks in compatible versions of Lights Action and Hey Mac. **Check for extra reflections** helps when the microphone also picks up sound bouncing around the room. **Reduce steady background noise** keeps a constant low sound from lighting up the microphone light. Both start on. The apps still choose when to listen. Your calls, recordings and speaker volume stay the same.
+
 **Audio Sources** shows apps the engine is already handling. Each row names the integration using it, any requested delay or volume boost, and its recent sound level. Expand a row to see where the request came from. A delay marked “set to” is configured. “Delayed by” means the engine reports it active.
 
 Choose **Add app…** to monitor another installed Mac app. Soundpost can measure up to 16 local choices, independently of clients. Open a source to pause monitoring, choose when to lower Spotify, adjust the threshold and fades, or remove the local rule. Choose **Monitor independently** to keep a source after its client quits. Removing your local choice leaves requests made by other apps in place. Local additions are never automatically shared with clients.
