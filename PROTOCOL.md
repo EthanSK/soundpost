@@ -29,9 +29,17 @@ Treat off, denied, approval, invalid, busy, unavailable, idle, connecting, a tim
 
 Use one-shot `PlaybackClient` calls or retain a `PlaybackFeed` for reconnection with a capped retry interval. A feed delivers connection status as well as events. Cancel it when the feature turns off. For custom integrations the command line client prints newline-delimited JSON and exits with 2 for a refused action, 1 for a missing connection, or 64 for invalid command syntax.
 
+## Playback displays and controls
+
+A client that renders its own short sound may include an optional numeric `peak` in a `dip` request. Use a linear amplitude from 0 to 1 measured from that sound. Omit the field if unavailable. This displays one short-lived meter reading, never audio. Send a single request at actual audible onset, outside the real-time callback. Do not send on launch, silence or a failed start.
+
+The user can select timing for a particular caller in Soundpost. When selected, a status response advertises the chosen values with equal minimum, maximum and default. Clients should display these as controlled by Soundpost. Returning to app timing restores normal ranges. This applies to that verified client only.
+
+Monitoring sources added in the window does not grant any client a new subscription. Local meters reuse existing mix readings or the shared levels path. User-created rules can lower Spotify once when a source crosses the chosen threshold after at least half a second of quiet. Spotify cannot trigger itself. Codex Voice continues to use the dedicated reply detector.
+
 ## Optional cue notifications
 
-An app that already posts a local macOS distributed notification when it plays a short chime can use that event as a hint. On the receiving Mac, register the names you trust and relaunch Soundpost. Replace the example names with your app's events.
+An app that already posts a local macOS distributed notification when it plays a short chime can use that event as a hint. On the receiving Mac, add each trusted name in **Short sounds → Notification names**. Edits apply immediately. For initial setup before launch, the same names can be supplied in the app defaults. Replace the example names with your app's events.
 
 ```sh
 defaults write com.ethansk.Soundpost CueNotifications -array com.example.notes.start com.example.notes.stop

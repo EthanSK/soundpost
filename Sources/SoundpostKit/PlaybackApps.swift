@@ -19,6 +19,7 @@ public struct PlaybackApp: Equatable, Identifiable, Sendable {
   public let sameDeveloper: Bool
   public let access: [PlaybackPermission: PlaybackAccess]
 
+  public internal(set) var timing: PlaybackDip?
   public var summary: [String: String] {
     var result = ["id": id, "name": name]
     for (permission, choice) in access { result[permission.rawValue] = choice.rawValue }
@@ -33,6 +34,7 @@ struct PlaybackApps {
     let team: String
     var asked: [PlaybackPermission]
     var choices: [String: Bool]
+    var timing: PlaybackDip?
   }
   private struct Saved: Codable {
     var version = 1
@@ -53,7 +55,7 @@ struct PlaybackApps {
         let saved = try? JSONDecoder().decode(Saved.self, from: data),
         saved.version == 1, saved.apps.count <= Self.limit,
         Set(saved.apps.map(\.rule)).count == saved.apps.count,
-        saved.apps.allSatisfy({ Set($0.asked).count == $0.asked.count })
+        saved.apps.allSatisfy({ Set($0.asked).count == $0.asked.count && $0.timing?.isValid != false })
       else {
         unreadable = true
         return
@@ -79,7 +81,7 @@ struct PlaybackApps {
     entries.filter { access($0, permission) != .allowed }.map(\.rule)
   }
   // A signed command-line helper may have only an executable name. Show the
-  // product component alongside it when the verified identifier ends in that
+  // product name when the verified identifier ends in that
   // exact name. Never use a display label to identify a peer or grant access.
   static func label(name: String, rule: String, team: String) -> String {
     let prefix = "anchor apple generic and identifier \""
@@ -91,7 +93,7 @@ struct PlaybackApps {
     let product = String(parts[parts.count - 2])
     guard product.count <= 40, product != name else { return name }
     let words = product.replacingOccurrences(of: "([a-z0-9])([A-Z])", with: "$1 $2", options: .regularExpression)
-    return "\(words) · \(name)"
+    return words
   }
 
   var rows: [PlaybackApp] {
@@ -100,7 +102,7 @@ struct PlaybackApps {
         id: PlaybackPeer.key(entry.rule),
         name: Self.label(name: entry.name, rule: entry.rule, team: entry.team), team: entry.team,
         sameDeveloper: !team.isEmpty && entry.team == team,
-        access: Dictionary(uniqueKeysWithValues: entry.asked.map { ($0, access(entry, $0)) }))
+        access: Dictionary(uniqueKeysWithValues: entry.asked.map { ($0, access(entry, $0)) }), timing: entry.timing)
     }
   }
 
@@ -144,6 +146,18 @@ struct PlaybackApps {
       throw error
     }
   }
+  mutating func setTiming(_ id: String, _ timing: PlaybackDip?) throws {
+    guard let index = entries.firstIndex(where: { PlaybackPeer.key($0.rule) == id }),
+      entries[index].asked.contains(.lowerSpotify), timing?.isValid != false
+    else { throw PlaybackHost.Fault.invalid }
+    let before = entries
+    entries[index].timing = timing
+    do { try save() } catch {
+      entries = before
+      throw error
+    }
+  }
+
   mutating func forget(_ id: String) throws {
     let before = entries
     entries.removeAll { PlaybackPeer.key($0.rule) == id }

@@ -13,6 +13,7 @@ public final class SoundpostRuntime {
     mSelector: kAudioHardwarePropertyDefaultOutputDevice,
     mScope: kAudioObjectPropertyScopeGlobal, mElement: 0)
   private let system = AudioObjectID(kAudioObjectSystemObject)
+  public var meters: PlaybackMeters { service.meters }
   public var onChange: ((ReplyPlaybackChoice, PlaybackService.Report) -> Void)?
   public private(set) var choice: ReplyPlaybackChoice
   public private(set) var report = PlaybackService.Report()
@@ -54,6 +55,7 @@ public final class SoundpostRuntime {
   private func apply(_ value: ReplyPlaybackChoice) {
     guard !stopping else { return }
     choice = value
+    service.configure(value)
     service.allow(value.apps)
     engine.ducking([
       "spotifyDucking": value.enabled, "spotifyDuckingDb": value.amount, "revision": 1,
@@ -64,6 +66,11 @@ public final class SoundpostRuntime {
     guard !stopping else { throw PlaybackHost.Fault.busy }
     try service.save(replies: replies, amount: amount, clients: clients)
   }
+  public func setTiming(_ id: String, timing: PlaybackDip?) {
+    service.setTiming(id, timing)
+  }
+  public func updateSources(_ rules: [SourceRule]) throws { try service.saveSources(rules) }
+  public func refreshHints() { engine.refreshHints() }
   public func choose(_ id: String, _ permission: PlaybackPermission, _ allow: Bool) {
     service.choose(id, permission, allow)
   }

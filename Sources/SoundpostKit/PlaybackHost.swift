@@ -6,6 +6,7 @@ public struct ReplyPlaybackChoice: Equatable {
   public var enabled: Bool
   public var amount: Int
   public var apps: Bool
+  public var sources = [SourceRule]()
   public static let amounts = 3...24
   public static let initial = Self(enabled: false, amount: 12)
   public init(enabled: Bool, amount: Int, apps: Bool = false) {
@@ -84,6 +85,12 @@ public final class PlaybackHost {
       else { throw Fault.invalid }
       choice.amount = amount
     }
+    if let raw = fields["sources"] {
+      let data = try JSONSerialization.data(withJSONObject: raw, options: .fragmentsAllowed)
+      let rules = try JSONDecoder().decode([SourceRule].self, from: data)
+      guard SourceRule.valid(rules) else { throw Fault.invalid }
+      choice.sources = rules
+    }
     return choice
   }
 
@@ -116,15 +123,19 @@ public final class PlaybackHost {
     return try Self.read(at: directory)
   }
 
-  public func save(enabled: Bool?, amount: Int?, apps: Bool? = nil) throws -> ReplyPlaybackChoice {
-    try Self.save(at: file, enabled: enabled, amount: amount, apps: apps)
+  public func save(enabled: Bool?, amount: Int?, apps: Bool? = nil, sources: [SourceRule]? = nil) throws -> ReplyPlaybackChoice {
+    try Self.save(at: file, enabled: enabled, amount: amount, apps: apps, sources: sources)
   }
 
-  fileprivate static func save(at file: URL, enabled: Bool?, amount: Int?, apps: Bool?) throws
+  fileprivate static func save(at file: URL, enabled: Bool?, amount: Int?, apps: Bool?, sources: [SourceRule]? = nil) throws
     -> ReplyPlaybackChoice
   {
     var values = try Self.fields(at: file)
     let previous = try Self.choice(values)
+    if let sources {
+      guard SourceRule.valid(sources) else { throw Fault.invalid }
+      values["sources"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(sources))
+    }
     if let enabled { values["spotifyDucking"] = enabled }
     if let amount { values["spotifyDuckingDb"] = amount }
     if let apps { values["appDucking"] = apps }
@@ -166,11 +177,11 @@ public final class SoundpostPreferences {
     return try PlaybackHost.read(at: directory)
   }
 
-  public func save(replies: Bool?, amount: Int?, clients: Bool?) throws -> ReplyPlaybackChoice {
+  public func save(replies: Bool?, amount: Int?, clients: Bool?, sources: [SourceRule]? = nil) throws -> ReplyPlaybackChoice {
     let current = try read()
     return try PlaybackHost.save(
       at: directory.appendingPathComponent("soundpost.json"),
-      enabled: replies ?? current.enabled, amount: amount ?? current.amount, apps: clients ?? current.apps)
+      enabled: replies ?? current.enabled, amount: amount ?? current.amount, apps: clients ?? current.apps, sources: sources)
   }
 
   // Only previously authenticated requests can appear while waiting.

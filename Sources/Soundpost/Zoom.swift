@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // “Zoom in and out” changes the controls, independently of the native window size.
@@ -5,6 +6,32 @@ enum Zoom {
   static let key = "WindowZoomPercent"
   static let range = 75...175
   static let step = 10
+  // Agentic Mouse sends physical Command-Shift-= for “zoom in”. AppKit
+  // can resolve that as either "+" or "=" depending on the keyboard layout.
+  // Consume one local key down so the menu never applies the same step twice.
+  static func handle(_ event: NSEvent, defaults: UserDefaults = .standard) -> Bool {
+    guard event.type == .keyDown else { return false }
+    let flags = event.modifierFlags.intersection([.command, .shift, .control, .option, .function])
+    guard flags == .command || flags == [.command, .shift] else { return false }
+    let direction: Int
+    switch event.keyCode {
+    case 24, 69: direction = 1
+    case 27, 78:
+      guard flags == .command else { return false }
+      direction = -1
+    case 29, 82:
+      guard flags == .command else { return false }
+      direction = 0
+    default:
+      guard event.characters == "+" || event.characters == "=" else { return false }
+      direction = 1
+    }
+    let current = defaults.object(forKey: key) as? Int ?? 100
+    let target = direction == 0 ? 100 : change(current, by: direction)
+    if target != current { defaults.set(target, forKey: key) }
+    return true
+  }
+
   static func limit(_ value: Int) -> Int { min(range.upperBound, max(range.lowerBound, value)) }
   static func change(_ value: Int, by direction: Int) -> Int {
     let current = limit(value)
@@ -19,7 +46,7 @@ struct ZoomCommands: Commands {
   var body: some Commands {
     CommandGroup(after: .toolbar) {
       Button("Zoom In") { percent = Zoom.change(percent, by: 1) }
-        .keyboardShortcut("=").disabled(percent >= Zoom.range.upperBound)
+        .keyboardShortcut("=", modifiers: [.command, .shift]).disabled(percent >= Zoom.range.upperBound)
       Button("Zoom Out") { percent = Zoom.change(percent, by: -1) }
         .keyboardShortcut("-").disabled(percent <= Zoom.range.lowerBound)
       Button("Actual Size") { percent = 100 }.keyboardShortcut("0")
@@ -49,7 +76,7 @@ struct ZoomControls: View {
       } label: {
         Image(systemName: "plus").frame(width: 29, height: 28).contentShape(Rectangle())
       }.disabled(percent >= Zoom.range.upperBound).accessibilityLabel("Zoom in")
-        .keyboardShortcut("+", modifiers: .command).help("Zoom in (⌘+)")
+        .help("Zoom in (⌘+)")
     }.buttonStyle(.plain).background(.white.opacity(0.09), in: Capsule())
   }
 }

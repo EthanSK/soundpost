@@ -7,18 +7,24 @@ final class CueHints {
   private var registrations = [NSObjectProtocol]()
   init(
     names: [String], center: DistributedNotificationCenter = .default(),
-    receive: @escaping () -> Void
+    receive: @escaping (String) -> Void
   ) {
     self.center = center
     for name in Set(names.prefix(16))
-    where name.utf8.count <= 160
-      && name.range(of: "^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+$", options: .regularExpression) != nil
+    where CueNotification.isValid(name)
     {
       registrations.append(
         center.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { _ in
-          receive()
+          receive(name)
         })
     }
   }
   deinit { for registration in registrations { center.removeObserver(registration) } }
+}
+
+public enum CueNotification {
+  public static func isValid(_ name: String) -> Bool {
+    name.utf8.count <= 160
+      && name.range(of: "^[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+$", options: .regularExpression) != nil
+  }
 }

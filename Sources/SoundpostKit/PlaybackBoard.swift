@@ -23,7 +23,7 @@ public final class PlaybackBoard: @unchecked Sendable {
 
   private final class Output {
     let buffer: PlaybackDelay
-    var apps = [(id: String, until: UInt64)?](repeating: nil, count: PlaybackGain.appLimit)
+    var apps = [(id: String, until: UInt64, baseline: Int, seen: Bool)?](repeating: nil, count: PlaybackGain.appLimit)
     init(_ buffer: PlaybackDelay) { self.buffer = buffer }
   }
   private let lock = NSLock()
@@ -94,7 +94,7 @@ public final class PlaybackBoard: @unchecked Sendable {
         let layer = output.apps.firstIndex(where: { $0?.id == app })
           ?? output.apps.firstIndex(where: { $0 == nil || $0!.until <= now })
       else { return .full }
-      output.apps[layer] = (app, now + dip.length + 100_000_000)
+      output.apps[layer] = (app, now + dip.length + 100_000_000, output.buffer.gain.applied(on: layer), false)
       output.buffer.gain.dip(dip, layer: layer, now: now)
       return .started
     }
@@ -105,9 +105,34 @@ public final class PlaybackBoard: @unchecked Sendable {
       guard let output = outputs[source],
         let layer = output.apps.firstIndex(where: { $0?.id == app })
       else { return }
+      let previous = output.apps[layer]?.until ?? 0
+      output.apps[layer]?.until = min(previous, DispatchTime.now().uptimeNanoseconds + UInt64(releaseMs) * 1_000_000)
       output.buffer.gain.endDip(layer: layer, releaseMs: releaseMs)
     }
   }
+  // An accepted request might expire before rendering. Only report “lowered”
+  // once the existing audio callback counter advanced for this specific layer.
+  // The service is the sole reader. No work is added to the audio callback.
+  func dipActivity(now: UInt64 = DispatchTime.now().uptimeNanoseconds)
+    -> (began: Set<String>, active: Set<String>)
+  {
+    locked {
+      var began = Set<String>(), active = Set<String>()
+      guard let output = outputs[.music] else { return (began, active) }
+      let lowered = output.buffer.gain.appReduction > 0
+      for index in output.apps.indices {
+        guard let app = output.apps[index],
+          output.buffer.gain.applied(on: index) > app.baseline else { continue }
+        if !app.seen {
+          began.insert(app.id)
+          output.apps[index]?.seen = true
+        }
+        if lowered && now < app.until { active.insert(app.id) }
+      }
+      return (began, active)
+    }
+  }
+
   func reduction(_ source: AudioSource) -> Int {
     locked { outputs[source]?.buffer.gain.appReduction ?? 0 }
   }

@@ -12,8 +12,80 @@ public final class PlaybackService: @unchecked Sendable {
     public var dips = 0
     public var apps = [PlaybackApp]()
     public var activity = [ClientActivity]()
+    // Local UI only. None of these cross-client details go into wire messages.
+    public var subscriptions = [String: Set<PlaybackPermission>]()
+    public var activeDips = Set<String>()
+    public var lastDips = [String: Date]()
+    public var lastChanges = [String: Date]()
+    public var reply: ReplyStatus?
+    public var speaking = false
+    public var spotifyDelayMs: Int?
+    public var routes = [SourceRoute]()
+    public var lastCue: Date?
+    public var lastCueName: String?
+    public var watchingCues = false
     public init() {}
   }
+  public enum ReplyStatus: Equatable, Sendable {
+    case waitingForCall, waitingForReply, waitingForMusic, lowered, unavailable
+  }
+
+  // Keep the UI independent of meter sampling and gain ramps. A stopped stream
+  // must not leave “speaking” or “lowered” on screen indefinitely.
+  struct Signals {
+    var reply: ReplyStatus?
+    var speaking = false
+    var delay: Int?
+    private var lastMix = -Double.infinity
+    private var lastReply = -Double.infinity
+
+    mutating func receive(_ frame: [String: Any], at time: Double) -> Bool {
+      let previous = self
+      if let status = frame["ducking"] as? [String: Any] {
+        lastReply = time
+        switch status["state"] as? String {
+        case "ducking" where (status["reductionDb"] as? NSNumber)?.doubleValue ?? 0 > 0:
+          reply = .lowered
+        case "ready", "ducking":
+          if status["callConfirmed"] as? Bool != true { reply = .waitingForCall }
+          else if status["reason"] as? String == "spotify" { reply = .waitingForMusic }
+          else { reply = .waitingForReply }
+        default: reply = .unavailable
+        }
+      }
+      if let health = frame["health"] as? [String: Any] {
+        lastMix = time
+        speaking = frame["speaking"] as? Bool == true && health["repliesTap"] as? Bool == true
+        delay = health["spotifyDelayActiveMs"] as? Int
+      }
+      if time - lastMix >= 2 { speaking = false; delay = nil }
+      if time - lastReply >= 2 { reply = nil }
+      return previous.reply != reply || previous.speaking != speaking || previous.delay != delay
+    }
+    var visible: Bool { reply != nil || speaking || delay != nil }
+  }
+  public let meters = PlaybackMeters()
+  private var rules = [AudioSource: SourceRule]()
+  private var replyEnabled = false
+  private var onsets = [AudioSource: SoundOnset]()
+  private var names = [AudioSource: String]()
+  private var lastCue: Date?
+  private var lastCueName: String?
+  private var signals = Signals()
+  private var expiryScheduled = false
+  private var lastChanges = [String: Date]()
+  private func expireSignals() {
+    guard !expiryScheduled, signals.visible, listener != nil else { return }
+    expiryScheduled = true
+    queue.asyncAfter(deadline: .now() + 2) { [weak self] in
+      guard let self else { return }
+      self.expiryScheduled = false
+      guard self.listener != nil else { return }
+      if self.signals.receive([:], at: self.now) { self.publish() }
+      self.expireSignals()
+    }
+  }
+
   static let connectionLimit = 8
   static let connectionsPerApp = 3
   static let idleLimit: TimeInterval = 60
@@ -77,7 +149,6 @@ public final class PlaybackService: @unchecked Sendable {
   private var generation = 0
   private var allowances = [String: Allowance]()
   private var demand = PlaybackDemand()
-  private var lowering: (app: String, rule: String, until: TimeInterval)?
   private var report = Report()
   private var activity = ClientActivityLog()
   private var meter: DispatchSourceTimer?
@@ -148,6 +219,13 @@ public final class PlaybackService: @unchecked Sendable {
       self.listener = nil
       enabled = false
       activity = ClientActivityLog()
+      signals = Signals()
+      rules.removeAll()
+      replyEnabled = false
+      onsets.removeAll()
+      meters.clear()
+      lastCue = nil
+      lastChanges.removeAll()
       board.observe(nil)
       for connection in connections { close(connection) }
       updateDemand()
@@ -168,11 +246,47 @@ public final class PlaybackService: @unchecked Sendable {
       settingsChanged?(value)
     }
   }
+  func saveSources(_ sources: [SourceRule]) throws {
+    try queue.sync {
+      let choice = try lease.save(enabled: nil, amount: nil, sources: sources)
+      settingsChanged?(choice)
+    }
+  }
+
+  func setTiming(_ id: String, _ timing: PlaybackDip?) {
+    queue.async { [self] in
+      fault = (try? apps.setTiming(id, timing)) == nil ? "storage" : ""
+      publish()
+    }
+  }
+
+  func configure(_ choice: ReplyPlaybackChoice) {
+    queue.async { [self] in
+      guard listener != nil, SourceRule.valid(choice.sources) else { return }
+      let updated = Dictionary(uniqueKeysWithValues: choice.sources.compactMap { rule in
+        AudioSource(player: rule.id).map { ($0, rule) }
+      })
+      guard rules != updated || replyEnabled != choice.enabled else { return }
+      for (source, old) in rules where updated[source] != old {
+        if old.lowerSpotify { board.endDip(.music, app: source.bundle, releaseMs: old.dip.releaseMs) }
+        onsets[source] = nil
+      }
+      rules = updated
+      replyEnabled = choice.enabled
+      if !replyEnabled { signals.reply = nil }
+      updateDemand()
+      publish()
+    }
+  }
+
   public func allow(_ value: Bool) {
     queue.async { [self] in
       guard enabled != value else { return }
       enabled = value
-      if !value { activity = ClientActivityLog() }
+      if !value {
+        activity = ClientActivityLog()
+        lastChanges.removeAll()
+      }
       applyAccess()
     }
   }
@@ -194,7 +308,6 @@ public final class PlaybackService: @unchecked Sendable {
   private func applyAccess() {
     let ending = enabled ? apps.notAllowed(.lowerSpotify) : apps.entries.map(\.rule)
     for rule in ending { board.endDip(.music, app: rule, releaseMs: 300) }
-    if let dip = lowering, ending.contains(dip.rule) { lowering = nil }
     for c in connections {
       if let (id, permission) = c.hook, let state = hookRefusal(c, permission) {
         c.hook = nil
@@ -404,8 +517,13 @@ public final class PlaybackService: @unchecked Sendable {
         else {
           return reply(c, request.id, "invalid", "settings")
         }
+        let writing = enabled != nil || db != nil
+        let before = writing ? try PlaybackHost.read(at: directory) : nil
         let value = try lease.save(enabled: enabled, amount: db)
-        if enabled != nil || db != nil { settingsChanged?(value) }
+        if writing {
+          if before != value { lastChanges[PlaybackPeer.key(c.peer.rule)] = Date() }
+          settingsChanged?(value)
+        }
         send(
           [
             "ok": true, "state": "ready", "enabled": value.enabled, "db": value.amount,
@@ -435,8 +553,25 @@ public final class PlaybackService: @unchecked Sendable {
 
   public func forward(_ frame: [String: Any]) {
     queue.async { [self] in
+      guard listener != nil else { return }
+      if let name = frame["localCue"] as? String {
+        lastCueName = name
+        lastCue = Date()
+        publish()
+        queue.asyncAfter(deadline: .now() + ClientActivityLog.lifetime) { [weak self] in self?.publish() }
+        return
+      }
+      if let bands = frame["bands"] as? [String: [Double]] {
+        for source in demand.mix.sources {
+          if let values = bands[source.bundle] { observeLevel(source, values) }
+        }
+      }
+      if signals.receive(frame, at: now) {
+        publish()
+        expireSignals()
+      }
       if let status = frame["ducking"] as? [String: Any] {
-        currentReduction = status["reductionDb"] as? Double ?? 0
+        currentReduction = (status["reductionDb"] as? NSNumber)?.doubleValue ?? 0
         playing = status["playingThroughApp"] as? Bool ?? false
       }
       for c in connections {
@@ -556,10 +691,14 @@ public final class PlaybackService: @unchecked Sendable {
       reply(connection, request.id, state, reason, ok: state == "ready", includeControls: true)
     case .dip:
       guard !connection.late else { return reply(connection, request.id, "connecting") }
-      switch board.dip(source, request.dip, app: peer.rule) {
+      let timing = apps.entries.first { $0.rule == peer.rule }?.timing ?? request.dip
+      if let peak = request.fields["peak"] as? NSNumber, CFGetTypeID(peak) != CFBooleanGetTypeID() {
+        meters.record(PlaybackPeer.key(peer.rule), peak: peak.doubleValue, at: now)
+      }
+      switch board.dip(source, timing, app: peer.rule) {
       case .started:
         reply(connection, request.id, "dipping", ok: true)
-        started(request.dip, peer)
+        started(timing)
       case .full:
         reply(connection, request.id, "busy", "dips")
       case .waiting(let state):
@@ -568,8 +707,8 @@ public final class PlaybackService: @unchecked Sendable {
       }
     case .cancel:
       board.endDip(source, app: peer.rule, releaseMs: request.dip.releaseMs)
-      if lowering?.rule == peer.rule {
-        lowering?.until = now + Double(request.dip.releaseMs) / 1000
+      queue.asyncAfter(deadline: .now() + .milliseconds(request.dip.releaseMs + 40)) { [weak self] in
+        self?.publish()
       }
       reply(connection, request.id, Self.words(board.state(source)).0, ok: true)
     case .levels:
@@ -601,13 +740,23 @@ public final class PlaybackService: @unchecked Sendable {
     }
   }
 
-  private func started(_ dip: PlaybackDip, _ peer: PlaybackPeer) {
+  private func started(_ dip: PlaybackDip) {
     let length = Double(dip.attackMs + dip.holdMs + dip.releaseMs) / 1000
-    lowering = (peer.name, peer.rule, now + length)
     queue.asyncAfter(deadline: .now() + .milliseconds(dip.attackMs + 40)) { [weak self] in
       self?.publish()
     }
+    queue.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.publish() }
     queue.asyncAfter(deadline: .now() + length + 0.1) { [weak self] in self?.publish() }
+  }
+
+  private func observeLevel(_ source: AudioSource, _ values: [Double]) {
+    guard values.count >= 3, let peak = values.prefix(3).max(), peak.isFinite else { return }
+    let time = now
+    meters.record(source.bundle, peak: min(1, max(0, peak)), at: time)
+    guard let rule = rules[source], rule.enabled, rule.lowerSpotify, rule.canLower,
+      onsets[source, default: SoundOnset()].began(peak: peak, threshold: rule.threshold, now: time),
+      board.dip(.music, rule.dip, app: source.bundle) == .started else { return }
+    started(rule.dip)
   }
 
   private func updateDemand() {
@@ -621,6 +770,14 @@ public final class PlaybackService: @unchecked Sendable {
       for connection in connections
       where !connection.streams.isEmpty && refusal(connection.peer, .soundLevels) == nil {
         next.levels.formUnion(connection.streams.values)
+      }
+    }
+    // Reuse mix readings whenever an integration already measures a player.
+    // Local choices never add a source to the mix sent to another app.
+    if listener != nil {
+      for (source, rule) in rules where rule.enabled {
+        if !next.mix.sources.contains(source) { next.levels.insert(source) }
+        if rule.lowerSpotify { next.dips = true }
       }
     }
     heard = heard.filter { next.levels.contains($0.key) }
@@ -638,6 +795,7 @@ public final class PlaybackService: @unchecked Sendable {
     }
     guard next != demand else { return }
     demand = next
+    meters.clear()
     serve(next)
   }
 
@@ -645,6 +803,7 @@ public final class PlaybackService: @unchecked Sendable {
     var readings = [AudioSource: [Double]]()
     for source in demand.levels {
       if let reading = board.levels(source) {
+        if !demand.mix.sources.contains(source) { observeLevel(source, reading) }
         readings[source] = reading
         heard[source] = now
       }
@@ -677,7 +836,16 @@ public final class PlaybackService: @unchecked Sendable {
     ok: Bool = false, includeControls: Bool = false
   ) {
     var fields: [String: Any] = ["ok": ok, "state": state]
-    if includeControls { fields["controls"] = PlaybackDip.controls }
+    if includeControls {
+      var controls = PlaybackDip.controls
+      if let timing = apps.entries.first(where: { $0.rule == connection.peer.rule })?.timing {
+        for (key, value) in [("db", timing.db), ("attackMs", timing.attackMs),
+          ("holdMs", timing.holdMs), ("releaseMs", timing.releaseMs)] {
+          controls[key] = ["default": value, "min": value, "max": value]
+        }
+      }
+      fields["controls"] = controls
+    }
     if let id { fields["id"] = id }
     if !reason.isEmpty { fields["reason"] = reason }
     send(fields, to: connection)
@@ -699,22 +867,84 @@ public final class PlaybackService: @unchecked Sendable {
     var next = Report()
     next.enabled = enabled
     next.apps = apps.rows
+    next.reply = signals.reply
+    let dips = board.dipActivity()
     if enabled {
-      let live = connections.compactMap { c -> String? in
-        guard c.open, c.hook != nil || !c.streams.isEmpty else { return nil }
-        return PlaybackPeer.key(c.peer.rule)
+      let date = Date()
+      for c in connections where c.open && (c.hook != nil || !c.streams.isEmpty) {
+        let id = PlaybackPeer.key(c.peer.rule)
+        if let permission = c.hook?.1 {
+          next.subscriptions[id, default: []].insert(permission)
+          if c.mix?.sources.contains(.replies) == true {
+            next.subscriptions[id, default: []].insert(.replyActivity)
+          }
+        }
+        if !c.streams.isEmpty { next.subscriptions[id, default: []].insert(.soundLevels) }
       }
-      next.activity = activity.snapshot(apps: next.apps, live: Set(live), at: Date())
+      next.activity = activity.snapshot(apps: next.apps, live: Set(next.subscriptions.keys), at: date)
+      next.speaking = signals.speaking && next.subscriptions.values.contains { $0.contains(.replyActivity) }
+      if demand.mix.delays[.music] == signals.delay { next.spotifyDelayMs = signals.delay }
+      let known = Set(next.apps.map(\.id))
+      func recent(_ id: String, _ time: Date) -> Bool {
+        known.contains(id) && (0..<ClientActivityLog.lifetime).contains(date.timeIntervalSince(time))
+      }
+      lastChanges = lastChanges.filter { recent($0.key, $0.value) }
+      next.lastChanges = lastChanges
+      next.lastDips = report.lastDips.filter { recent($0.key, $0.value) }
+      for rule in dips.began {
+        let id = PlaybackPeer.key(rule)
+        if known.contains(id) { next.lastDips[id] = date }
+      }
+      let permitted = Set(next.apps.filter { $0.access[.lowerSpotify] == .allowed }.map(\.id))
+      next.activeDips = Set(dips.active.map(PlaybackPeer.key)).intersection(permitted)
+    }
+    var sources = demand.mix.sources.union(demand.levels).union(rules.keys)
+    if replyEnabled { sources.insert(.replies) }
+    if replyEnabled || demand.dips { sources.insert(.music) }
+    next.watchingCues = sources.contains(.replies)
+    if let stamp = lastCue, !(0..<ClientActivityLog.lifetime).contains(Date().timeIntervalSince(stamp)) {
+      lastCue = nil
+    }
+    if lastCue == nil { lastCueName = nil }
+    next.lastCue = lastCue
+    next.lastCueName = lastCueName
+    names = names.filter { sources.contains($0.key) }
+    for source in sources where names[source] == nil {
+      // Launch Services may return a different app with the same identifier.
+      names[source] = source == .replies ? "Codex" : source.name
+    }
+    next.routes = sources.map { source in
+      let peers = Set(connections.compactMap { connection -> String? in
+        guard connection.open, connection.mix?.sources.contains(source) == true
+          || connection.streams.values.contains(source)
+          || (source == .replies && connection.hook?.1 == .replyActivity) else { return nil }
+        return PlaybackPeer.key(connection.peer.rule)
+      })
+      let role = source == .replies ? "voice" : source == .music ? "music" : "player"
+      let failed: Bool
+      if case .unavailable = board.state(source) { failed = true } else { failed = false }
+      return SourceRoute(id: source.bundle, name: names[source] ?? source.bundle,
+        requestedBy: next.apps.filter { peers.contains($0.id) }.map(\.name),
+        role: role, delayMs: demand.mix.delays[source],
+        boostDb: source == .replies ? demand.mix.boost : 0, issue: failed,
+        lowered: dips.active.contains(source.bundle))
+    }.sorted { left, right in
+      if left.role != right.role {
+        if left.role == "music" { return true }
+        if right.role == "music" { return false }
+        return left.role == "voice"
+      }
+      return left.name < right.name
     }
     next.dips = board.dips
-    if let dip = lowering, now > dip.until { lowering = nil }
     if !fault.isEmpty {
       (next.state, next.reason) = ("unavailable", fault)
     } else if enabled {
       let reduction = board.reduction(.music)
-      if let dip = lowering, reduction > 0 {
+      if !dips.active.isEmpty && reduction > 0 {
         next.state = "dipping"
-        next.app = dip.app
+        next.app = (next.apps.filter { next.activeDips.contains($0.id) }.map(\.name)
+          + next.routes.filter(\.lowered).map(\.name)).joined(separator: ", ")
         next.reductionDb = reduction
       } else if demand.dips {
         (next.state, next.reason) = Self.words(board.state(.music))

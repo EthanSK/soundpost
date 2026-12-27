@@ -323,6 +323,7 @@ final class PlaybackGain: @unchecked Sendable {
   }
   var reduction: Int { Self.decibels(current.load(ordering: .acquiring)) }
   var appReduction: Int { Self.decibels(dipped.load(ordering: .acquiring)) }
+  func applied(on layer: Int) -> Int { dips[layer].applied }
   var appDips: Int { dips.reduce(0) { $0 + $1.applied } }
   private static func decibels(_ level: Float) -> Int { Int(max(0, -20 * log10(level)).rounded()) }
   var atUnity: Bool {

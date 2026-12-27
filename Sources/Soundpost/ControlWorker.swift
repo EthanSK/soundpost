@@ -16,6 +16,7 @@ final class ControlWorker: @unchecked Sendable {
   // A window being dragged or asleep needs only the newest complete state.
   let changes = AsyncStream.makeStream(of: State.self, bufferingPolicy: .bufferingNewest(1))
   private var preferences: SoundpostPreferences?
+  var connected: ((PlaybackMeters) -> Void)?
   private var runtime: SoundpostRuntime?
   private var choice = ReplyPlaybackChoice.initial
   private var report = PlaybackService.Report()
@@ -78,6 +79,7 @@ final class ControlWorker: @unchecked Sendable {
       let lease = try PlaybackHost(preferences: preferences)
       let owner = try SoundpostRuntime(
         holding: lease, waitingAmount: choice.amount, callbackQueue: queue)
+      connected?(owner.meters)
       self.preferences = nil
       runtime = owner
       choice = owner.choice
@@ -105,6 +107,18 @@ final class ControlWorker: @unchecked Sendable {
       }
       settingsIssue = nil
     } catch { settingsIssue = "Couldn’t save your changes." }
+  }
+  func setTiming(_ id: String, timing: PlaybackDip?) { runtime?.setTiming(id, timing: timing) }
+  func refreshHints() { runtime?.refreshHints() }
+  func sources(_ rules: [SourceRule]) {
+    defer { publish() }
+    do {
+      if let runtime { try runtime.updateSources(rules) }
+      else if let preferences {
+        choice = try preferences.save(replies: nil, amount: nil, clients: nil, sources: rules)
+      }
+      settingsIssue = nil
+    } catch { settingsIssue = "Couldn’t save these audio sources. Check your settings and try again." }
   }
   func edit(_ id: String, permission: PlaybackPermission? = nil, allowed: Bool = false) {
     if let runtime {

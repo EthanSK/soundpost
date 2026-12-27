@@ -120,20 +120,24 @@ public class ReplyPlaybackEngine {
   }
   private var hints: CueHints?
   private var cueAt: UInt64 = 0
-  private func markCue() {
+  private func markCue(_ name: String) {
     let now = DispatchTime.now().uptimeNanoseconds
     queue.async { [weak self] in
       guard let self, self.watchesReplies, now > self.cueAt + 500_000_000 else { return }
       self.cueAt = now
+      self.deliver?(["localCue":name])
       self.taps[.replies]?.reply?.cue(at: now)
     }
+  }
+  func refreshHints() { queue.async { [weak self] in self?.installHints() } }
+  private func installHints() {
+    let names = UserDefaults.standard.stringArray(forKey: "CueNotifications") ?? []
+    hints = watchesReplies && !names.isEmpty ? CueHints(names: names) { [weak self] in self?.markCue($0) } : nil
   }
   func updateWatching(_ wasWatching: Bool) {
     let watching = watchesReplies
     guard watching != wasWatching else { return }
-    let names = UserDefaults.standard.stringArray(forKey: "CueNotifications") ?? []
-    hints =
-      watching && !names.isEmpty ? CueHints(names: names) { [weak self] in self?.markCue() } : nil
+    installHints()
     cueAt = 0
     session = Voice.Session()
     nextVoice = 0

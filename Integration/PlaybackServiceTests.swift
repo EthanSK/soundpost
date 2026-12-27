@@ -406,6 +406,10 @@ import Security
         expect(wait < 100, "The music started down after \(wait) ms")
         expect(eventually { host.report.value.state == "dipping" && host.report.value.reductionDb == 5 }, "\(host.report.value)")
         expect(host.report.value.app == "Bell" && host.report.value.dips == 1)
+        let bellID = host.row("Bell")!.id
+        expect(host.report.value.lastDips[bellID] != nil)
+        expect(host.report.value.activeDips == [bellID])
+        expect(host.report.value.subscriptions[bellID] == nil, "A rendered dip is not a subscription")
         expect(eventually { abs(speaker.level - level(5)) < 0.001 } && abs(speaker.lowest(since: asked) - level(5)) < 0.001)
         expect(eventually { speaker.level == 1 } && eventually { host.report.value.state == "ready" })
         let whole = Double(DispatchTime.now().uptimeNanoseconds - asked) / 1_000_000_000

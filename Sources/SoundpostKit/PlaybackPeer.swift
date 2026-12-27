@@ -62,7 +62,7 @@ struct PlaybackPeer: Equatable {
     else { return nil }
     let identifier = fields[kSecCodeInfoIdentifier as String] as? String ?? ""
     guard !identifier.lowercased().hasPrefix("com.apple.") else { return nil }
-    let name = title(code) ?? identifier
+    let name = title(code, info: fields[kSecCodeInfoPList as String] as? [String: Any]) ?? identifier
     if let team = fields[kSecCodeInfoTeamIdentifier as String] as? String,
       team.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil,
       identifier.range(of: "^[A-Za-z0-9.-]{1,160}$", options: .regularExpression) != nil
@@ -75,7 +75,7 @@ struct PlaybackPeer: Equatable {
     return passes(rule) ? Self(rule: rule, name: name, team: "") : nil
   }
 
-  private static func title(_ code: SecStaticCode) -> String? {
+  private static func title(_ code: SecStaticCode, info: [String: Any]?) -> String? {
     var location: CFURL?
     guard SecCodeCopyPath(code, [], &location) == errSecSuccess, let url = location as URL? else {
       return nil
@@ -90,6 +90,10 @@ struct PlaybackPeer: Equatable {
           info?["CFBundleDisplayName"] as? String ?? info?["CFBundleName"] as? String
             ?? app.deletingPathExtension().lastPathComponent)
       }
+    }
+    // Standalone tools can embed a signed display name without an app bundle.
+    if let display = info?["CFBundleDisplayName"] as? String, let name = clean(display) {
+      return name
     }
     return clean(url.lastPathComponent)
   }

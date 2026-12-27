@@ -9,13 +9,13 @@ import SwiftUI
 /// correct. The service already removes old entries. — Claude Opus 5.6
 struct AppActivity: View {
   @ObservedObject var model: Coordinator
-  var compact = false
+  var compact: Bool
   @Environment(\.openWindow) private var openWindow
 
   private var rows: [ClientActivity] { model.report.activity }
-  private var collapsedLimit: Int { compact ? 3 : 5 }
+  private let collapsedLimit = 3
   private var visible: [ClientActivity] {
-    !compact && model.activityExpanded ? rows : Array(rows.prefix(collapsedLimit))
+    Array(rows.prefix(collapsedLimit))
   }
 
   var body: some View {
@@ -23,7 +23,7 @@ struct AppActivity: View {
       if let message {
         Text(message.text).foregroundStyle(message.problem ? Color.orange : Color.secondary)
       }
-      if model.choice.apps && model.running {
+      if compact && model.choice.apps && model.running {
         group("Connected now", visible.filter(\.connected))
         group("Last 15 minutes", visible.filter { !$0.connected })
         if rows.count > collapsedLimit { more }
@@ -48,21 +48,11 @@ struct AppActivity: View {
 
   private var more: some View {
     Button {
-      if compact {
-        model.activityExpanded = true
-        openWindow(id: "soundpost")
-        NSApp.activate(ignoringOtherApps: true)
-      } else {
-        model.activityExpanded.toggle()
-      }
+      openWindow(id: "soundpost")
+      NSApp.activate(ignoringOtherApps: true)
     } label: {
-      if !compact && model.activityExpanded {
-        Label("Show less", systemImage: "chevron.up")
-      } else {
-        Label("Show all \(rows.count) apps", systemImage: compact ? "macwindow" : "chevron.down")
-      }
-    }.controlSize(.small)
-      .help(compact ? "See all app activity in the Soundpost window." : "Expand or collapse recent activity.")
+      Label("Show all \(rows.count) apps", systemImage: "macwindow")
+    }.controlSize(.small).help("See all app activity in the Soundpost window.")
   }
 
   /// A failed permission save comes first because it matters even with connections off.

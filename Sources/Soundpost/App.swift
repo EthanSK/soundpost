@@ -29,8 +29,8 @@ import SwiftUI
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
   @Published var choice = ReplyPlaybackChoice.initial
+  @Published var meters = PlaybackMeters()
   @Published var report = PlaybackService.Report()
-  @Published var activityExpanded = false
   @Published var issue: String?
   @Published var loginIssue: String?
   @Published var settingsIssue: String?
@@ -41,6 +41,7 @@ import SwiftUI
   @Published var trusted: Bool?
   private let worker = ControlWorker()
   private let system = DispatchQueue(label: "dev.soundpost.system", qos: .utility)
+  private var zoomMonitor: Any?
   private var connecting = false
   private var retryRequested = false
   private var terminating = false
@@ -88,6 +89,13 @@ import SwiftUI
   }
   func applicationDidBecomeActive(_ notification: Notification) { refreshSystem() }
   func applicationDidFinishLaunching(_ notification: Notification) {
+    worker.connected = { [weak self] meters in
+      DispatchQueue.main.async { self?.meters = meters }
+    }
+    zoomMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+      guard NSApp.modalWindow == nil else { return event }
+      return Zoom.handle(event) ? nil : event
+    }
     refreshSystem()
     Task { [weak self, stream = worker.changes.stream] in
       for await state in stream {
@@ -133,6 +141,14 @@ import SwiftUI
     worker.queue.async { [worker] in worker.save(replies: replies, amount: amount, clients: clients)
     }
   }
+  func setTiming(_ id: String, _ timing: PlaybackDip?) {
+    worker.queue.async { [worker] in worker.setTiming(id, timing: timing) }
+  }
+  func refreshHints() { worker.queue.async { [worker] in worker.refreshHints() } }
+  func sources(_ rules: [SourceRule]) {
+    guard !terminating else { return }
+    worker.queue.async { [worker] in worker.sources(rules) }
+  }
   func edit(_ id: String, permission: PlaybackPermission? = nil, allowed: Bool = false) {
     guard !terminating else { return }
     worker.queue.async { [worker] in worker.edit(id, permission: permission, allowed: allowed) }
@@ -140,6 +156,7 @@ import SwiftUI
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard !terminating else { return .terminateLater }
     terminating = true
+    if let zoomMonitor { NSEvent.removeMonitor(zoomMonitor) }
     worker.queue.async { [worker] in
       worker.stop { DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: true) } }
     }
@@ -151,9 +168,9 @@ extension PlaybackPermission {
     switch self {
     case .lowerSpotify: return "Lower Spotify briefly"
     case .soundLevels: return "Read app sound levels"
-    case .replyActivity: return "Detect Codex replies"
-    case .playbackMix: return "Read levels and adjust delay and gain"
-    case .replySettings: return "Change Spotify reply settings"
+    case .replyActivity: return "Check when Codex is speaking"
+    case .playbackMix: return "Read sound levels and adjust delay and volume"
+    case .replySettings: return "Change reply lowering and volume"
     }
   }
 }
@@ -162,13 +179,21 @@ struct Panel: View {
   @ObservedObject var model: Coordinator
   @Environment(\.openWindow) private var openWindow
   @State private var showPermissions = false
+  @AppStorage(Zoom.key) private var percent = 100
 
   var body: some View {
     ViewThatFits(in: .vertical) {
-      contents.fixedSize(horizontal: false, vertical: true)
-      ScrollView { contents }.frame(height: 480)
+      scaled.fixedSize(horizontal: false, vertical: true)
+      ScrollView { scaled }.frame(height: 480)
     }.frame(width: 365).frame(maxHeight: 520)
       .onAppear { model.refreshSystem() }
+  }
+
+  private var scaled: some View {
+    let scale = CGFloat(Zoom.limit(percent)) / 100
+    return ZoomLayout(scale: scale) {
+      contents.scaleEffect(scale, anchor: .topLeading)
+    }.frame(width: 365)
   }
 
   private var contents: some View {
@@ -179,8 +204,8 @@ struct Panel: View {
       } label: {
         HStack {
           Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34)
-          Text("Soundpost").font(.title2.bold())
-          Text(model.version).foregroundStyle(.secondary)
+          Text("Soundpost").font(percent > 130 ? .headline : .title2.bold())
+          if percent <= 130 { Text(model.version).foregroundStyle(.secondary) }
           Spacer()
           Image(systemName: "macwindow")
         }.contentShape(Rectangle())
@@ -191,13 +216,13 @@ struct Panel: View {
         Divider()
         ReplyControls(model: model)
         Divider()
-        ConnectionControls(model: model, compact: true)
+        ConnectionControls(model: model, compact: !showPermissions)
         if !model.report.apps.isEmpty {
           let pending = model.report.apps.reduce(0) {
             $0 + $1.access.values.filter { $0 == .waiting }.count
           }
           DisclosureGroup(isExpanded: $showPermissions) {
-            AppPermissions(model: model, header: false)
+            AppPermissions(model: model)
               .disabled(!model.editable)
           } label: {
             HStack {
@@ -211,11 +236,12 @@ struct Panel: View {
         }
       }
       Divider()
+      if percent > 130 { SetupLink() }
       HStack {
-        SetupLink()
+        if percent <= 130 { SetupLink() }
         Spacer()
         Button("Quit Soundpost") { NSApp.terminate(nil) }.keyboardShortcut("q")
       }.font(.callout)
-    }.toggleStyle(.switch).padding(18).frame(width: 365)
+    }.toggleStyle(.switch).padding(percent > 130 ? 10 : 18)
   }
 }

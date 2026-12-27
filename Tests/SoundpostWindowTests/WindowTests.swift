@@ -5,6 +5,31 @@ import XCTest
 @testable import SoundpostKit
 
 final class WindowTests: XCTestCase {
+  @MainActor func testMouseAndKeyboardZoomEvents() throws {
+    let key = "dev.soundpost.keys." + UUID().uuidString
+    let suite = try XCTUnwrap(UserDefaults(suiteName: key))
+    defer { suite.removePersistentDomain(forName: key) }
+    func press(_ code: CGKeyCode, _ flags: CGEventFlags, _ handled: Bool, _ expected: Int) throws {
+      let cg = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true))
+      cg.flags = flags
+      let event = try XCTUnwrap(NSEvent(cgEvent: cg))
+      XCTAssertEqual(Zoom.handle(event, defaults: suite), handled)
+      XCTAssertEqual(suite.integer(forKey: Zoom.key), expected)
+    }
+    try press(24, [.maskCommand, .maskShift], true, 110)
+    try press(27, .maskCommand, true, 100)
+    try press(24, .maskCommand, true, 110)
+    try press(29, .maskCommand, true, 100)
+    try press(69, [.maskCommand, .maskNumericPad], true, 110)
+    try press(78, .maskCommand, true, 100)
+    try press(27, .maskCommand, true, 90)
+    try press(82, .maskCommand, true, 100)
+    try press(24, .maskShift, false, 100)
+    try press(24, [.maskCommand, .maskAlternate], false, 100)
+    try press(24, [.maskCommand, .maskControl], false, 100)
+    try press(27, [.maskCommand, .maskShift], false, 100)
+  }
+
   func testZoomBoundsAndReset() {
     XCTAssertEqual(Zoom.limit(Int.min), 75)
     XCTAssertEqual(Zoom.limit(Int.max), 175)

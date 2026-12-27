@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-public struct PlaybackDip: Equatable, Sendable {
+public struct PlaybackDip: Equatable, Sendable, Codable {
   public static let depths = 1...12
   public static let attacks = 5...250
   public static let holds = 0...3000

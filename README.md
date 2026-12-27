@@ -17,11 +17,19 @@ open dist/Soundpost.app
 
 Move the app to Applications to keep it there. Open Soundpost from the Dock or the waveform in the menu bar. Connections and automatic lowering start off. Turn on **Allow app connections**, then run a client and approve only the actions you expect. Re-run a refused request after granting access. Turn off an action or forget the app to revoke access. Quit Soundpost to release playback.
 
-Resize the main window from any edge or corner. Use the **−** and **+** buttons, pinch on a trackpad, or press **⌘−** and **⌘+** to zoom between 75% and 175%. Click the percentage or press **⌘0** to reset it. The menu bar panel stays compact. Click its Soundpost heading to open the full window.
+Resize the main window from any edge or corner. Use the **−** and **+** buttons, pinch on a trackpad, or press **⌘−** and **⌘+** (also **⌘=**, **⌘⇧=** or the numeric keypad) to zoom between 75% and 175%. Click the percentage or press **⌘0** to reset it. The menu bar panel uses the same zoom setting. Click its Soundpost heading to open the full window.
 
-In **App Access**, **Connected now** lists open subscriptions. **Last 15 minutes** shows when an app made a brief request or its last subscription ended. Requests can appear even when you decline them. Permissions are listed separately and stay saved between launches. Some signed helpers show both the product and executable name. The name is a display hint. Access follows the verified identity.
+### See what is playing
 
-Soundpost keeps just the latest contact time for up to 16 recent apps in memory for 15 minutes. Turning off connections clears this list. No activity log is written to disk or exposed to clients.
+**Audio Sources** shows apps the engine is already handling. Each row names the integration using it, any requested delay or volume boost, and its recent sound level. Expand a row to see where the request came from. A delay marked “set to” is configured. “Delayed by” means the engine reports it active.
+
+Choose **Add app…** to monitor another installed Mac app. Soundpost can measure up to 16 local choices, independently of clients. Open a source to pause monitoring, choose when to lower Spotify, adjust the threshold and fades, or remove the local rule. Choose **Monitor independently** to keep a source after its client quits. Removing your local choice leaves requests made by other apps in place. Local additions are never automatically shared with clients.
+
+**App Access** shows what each app may do alongside what it is doing now. Allow or decline each request. An open subscription, a recent contact and a confirmed volume change are different events. Open an app’s name to check its developer or forget it. A short request can appear even when declined. Active requests reuse the same engine. Closing a connection never passes playback ownership to another app.
+
+For a brief lowering, the requesting app supplies its timing by default. In **Volume and timing**, turn on **Set in Soundpost** to have Soundpost choose the depth and fades for that app. Turn it off to follow the app again. A client may send a single level when its sound starts. Its meter flashes briefly, and “Last lowered” appears only after the audio engine applies the request.
+
+Soundpost keeps the latest contact time for up to 16 recent apps and the last confirmed actions in memory for 15 minutes. Turning off app connections clears app activity. Local source rules and the reply setting work independently. **Short sounds** lists optional notification hints which can help distinguish a chime from speech. Labels and rules stay on this Mac. No activity log is written to disk or exposed to clients.
 
 For Codex replies, allow Accessibility so Soundpost can check live Voice controls. For playback, macOS may ask for System Audio Recording. Soundpost has no microphone input, does not read conversations or a session database and does not save or send audio. Sound stays in memory while effects run. Levels and activity can still reveal what you are listening to. Check the requesting app and its developer before approving.
 
