@@ -11,6 +11,7 @@ public final class PlaybackService: @unchecked Sendable {
     public var app = ""
     public var dips = 0
     public var apps = [PlaybackApp]()
+    public var activity = [ClientActivity]()
     public init() {}
   }
   static let connectionLimit = 8
@@ -78,6 +79,7 @@ public final class PlaybackService: @unchecked Sendable {
   private var demand = PlaybackDemand()
   private var lowering: (app: String, rule: String, until: TimeInterval)?
   private var report = Report()
+  private var activity = ClientActivityLog()
   private var meter: DispatchSourceTimer?
   private var housekeeping: DispatchSourceTimer?
   private var heard = [AudioSource: TimeInterval]()
@@ -144,9 +146,12 @@ public final class PlaybackService: @unchecked Sendable {
       unlink(path)
       listener.cancel()
       self.listener = nil
+      enabled = false
+      activity = ClientActivityLog()
       board.observe(nil)
       for connection in connections { close(connection) }
       updateDemand()
+      publish()
       housekeeping?.cancel()
       housekeeping = nil
       changed = nil
@@ -167,6 +172,7 @@ public final class PlaybackService: @unchecked Sendable {
     queue.async { [self] in
       guard enabled != value else { return }
       enabled = value
+      if !value { activity = ClientActivityLog() }
       applyAccess()
     }
   }
@@ -316,7 +322,8 @@ public final class PlaybackService: @unchecked Sendable {
     allowances = allowances.filter { rule, allowance in
       now - allowance.at < Self.idleLimit || connections.contains { $0.peer.rule == rule }
     }
-    if connections.isEmpty && allowances.isEmpty {
+    if !activity.isEmpty { publish() }
+    if connections.isEmpty && allowances.isEmpty && activity.isEmpty {
       housekeeping?.cancel()
       housekeeping = nil
     }
@@ -327,7 +334,10 @@ public final class PlaybackService: @unchecked Sendable {
     connection.open = false
     connection.source.cancel()
     connections.removeAll { $0 === connection }
-    if !connection.streams.isEmpty || connection.hook != nil { updateDemand() }
+    if !connection.streams.isEmpty || connection.hook != nil {
+      updateDemand()
+      publish()
+    }
   }
 
   private func read(_ connection: Connection) {
@@ -374,7 +384,6 @@ public final class PlaybackService: @unchecked Sendable {
     guard apps.note(c.peer, permission) else {
       return reply(c, request.id, "unavailable", "storage")
     }
-    defer { publish() }
     if permission == .playbackMix && request.fields["replies"] as? Bool == true {
       guard apps.note(c.peer, .replyActivity) else {
         return reply(c, request.id, "unavailable", "storage")
@@ -498,6 +507,10 @@ public final class PlaybackService: @unchecked Sendable {
       return reply(connection, problem?.id, "invalid", problem?.reason ?? "json")
     }
 
+    // A verified short request counts even if it needs approval. An idle
+    // socket, invalid message or saved permission never makes an app live.
+    if enabled { activity.request(PlaybackPeer.key(peer.rule), at: Date()) }
+    defer { publish() }
     switch request.operation {
     case .activity: return hook(request, connection, .replyActivity)
     case .mix: return hook(request, connection, .playbackMix)
@@ -534,7 +547,6 @@ public final class PlaybackService: @unchecked Sendable {
       return reply(connection, request.id, "busy", "apps")
     }
     updateDemand()
-    defer { publish() }
 
     if let state = refusal(peer, permission) { return reply(connection, request.id, state) }
 
@@ -687,6 +699,13 @@ public final class PlaybackService: @unchecked Sendable {
     var next = Report()
     next.enabled = enabled
     next.apps = apps.rows
+    if enabled {
+      let live = connections.compactMap { c -> String? in
+        guard c.open, c.hook != nil || !c.streams.isEmpty else { return nil }
+        return PlaybackPeer.key(c.peer.rule)
+      }
+      next.activity = activity.snapshot(apps: next.apps, live: Set(live), at: Date())
+    }
     next.dips = board.dips
     if let dip = lowering, now > dip.until { lowering = nil }
     if !fault.isEmpty {

@@ -129,23 +129,23 @@ struct ReplyControls: View {
 
 struct ConnectionControls: View {
   @ObservedObject var model: Coordinator
+  var compact = false
   var body: some View {
     Toggle("Allow app connections",
            isOn: Binding(get: { model.choice.apps }, set: { model.save(clients: $0) }))
       .help("Each app needs your permission for each action. Turning this off stops all subscriptions.")
-    if model.report.state == "unavailable" {
-      Text("App connections unavailable").foregroundStyle(.orange)
-    }
-    if model.report.apps.isEmpty {
-      Text(model.running ? "Apps appear here when they ask for access. Audio stays on this Mac." : "Apps can request individual permissions once Soundpost connects.")
-        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-    }
+    AppActivity(model: model, compact: compact)
   }
 }
 
 struct AppPermissions: View {
   @ObservedObject var model: Coordinator
+  var header = true
   var body: some View {
+    if header && !model.report.apps.isEmpty {
+      Text("App permissions").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
     ForEach(model.report.apps) { app in
       VStack(alignment: .leading, spacing: 6) {
         HStack {

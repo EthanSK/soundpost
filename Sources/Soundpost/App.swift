@@ -28,6 +28,7 @@ import SwiftUI
 
   @Published var choice = ReplyPlaybackChoice.initial
   @Published var report = PlaybackService.Report()
+  @Published var activityExpanded = false
   @Published var issue: String?
   @Published var loginIssue: String?
   @Published var settingsIssue: String?
@@ -177,12 +178,25 @@ struct Panel: View {
         Divider()
         ReplyControls(model: model)
         Divider()
-        ConnectionControls(model: model)
+        ConnectionControls(model: model, compact: true)
         if !model.report.apps.isEmpty {
-          ScrollView { AppPermissions(model: model) }
-            .frame(height: min(265, CGFloat(model.report.apps.reduce(0) {
-              $0 + 70 + $1.access.count * 51
-            })))
+          let pending = model.report.apps.reduce(0) {
+            $0 + $1.access.values.filter { $0 == .waiting }.count
+          }
+          DisclosureGroup {
+            ScrollView { AppPermissions(model: model, header: false) }
+              .frame(height: min(200, CGFloat(model.report.apps.reduce(0) {
+                $0 + 70 + $1.access.count * 51
+              })))
+          } label: {
+            HStack {
+              Text("App permissions")
+              Spacer()
+              if pending > 0 {
+                Text("\(pending) waiting").font(.callout).foregroundStyle(.orange)
+              }
+            }
+          }.help("Review requests and change what each app can do.")
         }
       }
       Divider()

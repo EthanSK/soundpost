@@ -31,6 +31,7 @@ import Security
         ownership()
         requests()
         identities()
+        try activity(work.appendingPathComponent("activity"))
         try slowChecks(work.appendingPathComponent("e"))
         try conversation(work.appendingPathComponent("a"))
         try limits(work.appendingPathComponent("b"))
@@ -512,6 +513,53 @@ import Security
         next.service.forget(id)
         expect(eventually { next.row("One") == nil })
         next.service.stop()
+    }
+
+    static func activity(_ directory: URL) throws {
+        _ = try folder(directory)
+        let host = try Host(directory, peer: PlaybackPeer(rule: "lamp", name: "Lamp", team: "test"))
+        expect(host.service.start())
+        let options = ["id": "x", "app": "com.example.player"]
+        var a: PlaybackClient? = try host.client()
+        expect(try a!.request("levels", options).state == "off")
+        expect(host.report.value.activity.isEmpty)
+        host.service.allow(true)
+        expect(try a!.request("levels", options).state == "approval")
+        expect(eventually { host.report.value.activity.first?.connected == false })
+        let id = host.row("Lamp")!.id
+        host.service.choose(id, .soundLevels, true)
+        expect(eventually { host.row("Lamp")?.access[.soundLevels] == .allowed })
+        expect(host.report.value.activity.first?.connected == false, "A grant is not a session")
+        expect(try a!.request("levels", options).state == "listening")
+        expect(eventually { host.report.value.activity.first?.connected == true })
+        var second: PlaybackClient? = try host.client()
+        expect(try second!.request("levels", options).state == "listening")
+        a = nil
+        host.peer.value = PlaybackPeer(rule: "bell", name: "Bell", team: "test")
+        expect(try host.client().status().state == "approval")
+        expect(eventually { host.report.value.activity.map(\.name) == ["Lamp", "Bell"] })
+        expect(host.report.value.activity.map(\.connected) == [true, false])
+        second = nil
+        expect(eventually { host.report.value.activity.count == 2 && host.report.value.activity.allSatisfy { !$0.connected } })
+        host.service.forget(id)
+        expect(eventually { host.report.value.activity.map(\.name) == ["Bell"] })
+        let voice = try host.client()
+        expect(try voice.request("activity", ["id":"voice"]).state == "approval")
+        let bell = host.row("Bell")!.id
+        host.service.choose(bell, .replyActivity, true)
+        expect(eventually { host.row("Bell")?.access[.replyActivity] == .allowed })
+        expect(try voice.request("activity", ["id":"voice"]).state == "listening")
+        expect(eventually { host.report.value.activity.first?.connected == true })
+        expect(try voice.request("stop", ["id":"voice"]).state == "stopped")
+        expect(eventually { host.report.value.activity.first?.connected == false })
+        expect(try voice.request("activity", ["id":"voice"]).state == "listening")
+        host.service.choose(bell, .replyActivity, false)
+        expect(eventually { host.report.value.activity.first?.connected == false })
+        host.service.allow(false)
+        expect(eventually { host.report.value.activity.isEmpty && !host.report.value.apps.isEmpty })
+        host.service.allow(true)
+        expect(eventually { host.report.value.enabled && host.report.value.activity.isEmpty })
+        host.service.stop()
     }
 
     static func levels(_ directory: URL) throws {
