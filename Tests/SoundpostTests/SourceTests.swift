@@ -4,11 +4,6 @@ import XCTest
 @testable import SoundpostKit
 
 final class SourceTests: XCTestCase {
-  private func scratch() -> URL {
-    URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-      .appendingPathComponent(".build/t-" + UUID().uuidString.prefix(8))
-  }
-
   func testLiveStateOnlyTracksActualSignalsAndExpires() {
     var signals = PlaybackService.Signals()
     XCTAssertTrue(signals.receive(["ducking": ["state": "ready", "reason": "call"]], at: 0))
@@ -68,7 +63,7 @@ final class SourceTests: XCTestCase {
   }
 
   func testRuleValidationAndPersistence() throws {
-    let root = scratch()
+    let root = try playbackFixture()
     defer { try? FileManager.default.removeItem(at: root) }
     let lease = try PlaybackHost(directory: root)
     XCTAssertNil(SourceRule(bundleID: "com.openai.codex"))
@@ -92,7 +87,7 @@ final class SourceTests: XCTestCase {
   }
 
   func testLocalSourcesStayOutOfClientMixAndSettings() throws {
-    let root = scratch()
+    let root = try playbackFixture()
     defer { try? FileManager.default.removeItem(at: root) }
     let lease = try PlaybackHost(directory: root)
     let peer = PlaybackPeer(rule: "rule", name: "Player", team: "T")

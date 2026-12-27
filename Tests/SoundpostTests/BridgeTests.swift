@@ -69,8 +69,7 @@ final class BridgeTests: XCTestCase {
   }
 
   func testSocketAccessAndFanout() throws {
-    let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-      .appendingPathComponent(".build/t-" + UUID().uuidString.prefix(8))
+    let directory = try playbackFixture()
     defer { try? FileManager.default.removeItem(at: directory) }
     let lease = try PlaybackHost(directory: directory)
     XCTAssertThrowsError(try PlaybackHost(directory: directory))

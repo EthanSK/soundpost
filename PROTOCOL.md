@@ -31,6 +31,16 @@ Treat off, denied, approval, invalid, busy, unavailable, idle, connecting, a tim
 
 Use one-shot `PlaybackClient` calls or retain a `PlaybackFeed` for reconnection with a capped retry interval. A feed delivers connection status as well as events. Cancel it when the feature turns off. For custom integrations the command line client prints newline-delimited JSON and exits with 2 for a refused action, 1 for a missing connection, or 64 for invalid command syntax.
 
+### Preserving playback during changes
+
+When changing the playback owner, feed or meter, run `swift test` and `./scripts/test-service.sh` on macOS before shipping. Keep these cases covered across the client and service.
+
+- A slow Voice check may keep an existing output at normal gain. Stale evidence must never start a new output or renew a dip.
+- Stall readings beyond the feed deadline, then briefly fill the socket. The same delayed mix must survive with no invented samples or call evidence. Check that revocation and an actual disconnect still release demand.
+- If Spotify has fallen back to direct playback, resizing an active delay must preserve that choice. Turning the effect off and back on allows a new attempt. Removing a player must clear its old capture failure without disturbing unrelated players.
+
+For a live incident, compare player progress with the delayed frame count, output handoffs and app restarts. A moving playhead alone cannot establish uninterrupted sound.
+
 ## Playback displays and controls
 
 A client that renders its own short sound may include an optional numeric `peak` in a `dip` request. Use a linear amplitude from 0 to 1 measured from that sound. Omit the field if unavailable. This displays one short-lived meter reading, never audio. Send a single request at actual audible onset, outside the real-time callback. Do not send on launch, silence or a failed start.

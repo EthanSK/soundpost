@@ -5,9 +5,44 @@ import XCTest
 @testable import SoundpostKit
 
 final class PlaybackRecoveryTests: XCTestCase {
+  func testDelayResizeKeepsDirectPlaybackAfterFailure() throws {
+    let engine = ReplyPlaybackEngine()
+    let player = try XCTUnwrap(AudioSource(player: "org.example.test"))
+    // Run the whole sequence on the meter queue, including teardown, so
+    // no timer can start real device discovery between these updates.
+    engine.queue.sync {
+      defer { engine.applyMix(Mix()) }
+      var mix = Mix()
+      mix.sources = [.music, player]
+      mix.delays = [.music: 1580]
+      engine.applyMix(mix)
+      engine.failures = [player]
+      for (offset, reason) in ["stream", "format", "route", "start", "unstable"].enumerated() {
+        engine.bypass[.music] = reason
+        mix.delays[.music] = 1581 + offset
+        engine.applyMix(mix)
+        XCTAssertEqual(engine.bypass[.music], reason)
+        XCTAssertEqual(engine.failures, [player])
+      }
+      // An explicit off/on is a fresh attempt. Only a removed player
+      // should lose its previous capture failure.
+      mix.delays.removeAll()
+      engine.applyMix(mix)
+      XCTAssertNil(engine.bypass[.music])
+      XCTAssertEqual(engine.failures, [player])
+      mix.sources.remove(player)
+      mix.delays[.music] = 1580
+      engine.applyMix(mix)
+      XCTAssertNil(engine.bypass[.music])
+      XCTAssertTrue(engine.failures.isEmpty)
+      mix.sources.insert(player)
+      engine.applyMix(mix)
+      XCTAssertFalse(engine.failures.contains(player))
+    }
+  }
+
   func testSlowMeterScanDoesNotDropDelayedMusic() throws {
-    let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-      .appendingPathComponent(".build.noindex/t-" + UUID().uuidString.prefix(8))
+    let directory = try playbackFixture()
     defer { try? FileManager.default.removeItem(at: directory) }
     let peer = PlaybackPeer(rule: "fixture", name: "Meter", team: "same")
     var changes = [Int?]()

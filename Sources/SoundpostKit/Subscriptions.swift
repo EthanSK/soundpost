@@ -40,7 +40,9 @@ extension ReplyPlaybackEngine {
   func applyMix(_ next: Mix) {
     let watching = watchesReplies
     let previous = enabled
+    let probeChanged = spotifyCheck != next.probe
     enabled = next.sources
+    failures.formIntersection(enabled)
     updateWatching(watching)
     spotifyCheck = next.probe
     for key in [AudioSource.music, .replies] where next.delays[key] != delays[key] {
@@ -49,7 +51,9 @@ extension ReplyPlaybackEngine {
       {
         handoffs = SpotifyHandoffs()
       }
-      bypass[key] = nil
+      // Preserve direct playback after a failed route. Resizing an active Spotify
+      // delay isn't a request to retry it. Found and fixed by GPT-6.3 Astra.
+      if key != .music || delays[key] == nil || next.delays[key] == nil { bypass[key] = nil }
       failures.remove(key)
       remove(key, "delay changed")
     }
@@ -61,7 +65,8 @@ extension ReplyPlaybackEngine {
     {
       remove(key)
     }
-    for (key, tap) in taps where previous.contains(key) != enabled.contains(key) {
+    for (key, tap) in taps where previous.contains(key) != enabled.contains(key)
+      || (probeChanged && key == .replies) {
       sampleChoices(key, tap)
     }
     volume(["codexBoostDb": next.boost, "codexBoostAlways": next.always])
