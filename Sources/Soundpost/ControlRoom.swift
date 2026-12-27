@@ -19,12 +19,12 @@ struct ControlRoom: View {
         }
         Spacer()
         Text(model.version).monospacedDigit().foregroundStyle(.secondary)
-      }.padding(.horizontal, 26).padding(.top, 20).padding(.bottom, 16)
+      }.padding(.horizontal, 26).padding(.top, 16).padding(.bottom, 10)
       ScrollView {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
           ConnectionNotice(model: model)
           GroupBox {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
               ReplyControls(model: model).disabled(!model.editable)
               Text("Short mute sounds usually leave the music alone. After a reply, Spotify fades back to its original volume.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -46,7 +46,7 @@ struct ControlRoom: View {
         LoginControl(model: model)
         Spacer()
         SetupLink()
-      }.padding(.horizontal, 32).padding(.vertical, 18)
+      }.padding(.horizontal, 32).padding(.vertical, 12)
     }
     .toggleStyle(.switch).tint(amber)
     .frame(minWidth: 500, minHeight: 400)
@@ -104,16 +104,20 @@ struct LoginControl: View {
 
 struct ReplyControls: View {
   @ObservedObject var model: Coordinator
-  var body: some View {
+  private var toggle: some View {
     Toggle("Lower Spotify during Codex replies",
            isOn: Binding(get: { model.choice.enabled }, set: { model.save(replies: $0) }))
       .help("Lower the music during replies, then fade back to the original volume.")
-    Group {
+  }
+
+  private var amount: some View {
       Stepper("Lower by \(model.choice.amount) dB",
               value: Binding(get: { model.choice.amount }, set: { model.save(amount: $0) }),
               in: ReplyPlaybackChoice.amounts)
         .help("A higher number makes Spotify quieter during replies.")
-      if model.choice.enabled && !AXIsProcessTrusted() {
+  }
+
+  private var accessibility: some View {
         Button {
           if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
@@ -121,7 +125,21 @@ struct ReplyControls: View {
         } label: {
           Label("Open Accessibility settings", systemImage: "accessibility")
         }.help("Allow Soundpost to check the call controls.")
-        Text("Allow Soundpost to check the call controls.").font(.caption)
+  }
+
+  private var explanation: some View {
+    Text("Allow Soundpost to check the call controls.").font(.caption)
+  }
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack { toggle.fixedSize(); Spacer(); amount.fixedSize() }
+      VStack(alignment: .leading, spacing: 10) { toggle; amount }
+    }
+    if model.choice.enabled && !AXIsProcessTrusted() {
+      ViewThatFits(in: .horizontal) {
+        HStack { accessibility.fixedSize(); explanation.fixedSize() }
+        VStack(alignment: .leading, spacing: 6) { accessibility; explanation }
       }
     }
   }
