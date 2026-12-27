@@ -17,8 +17,12 @@ public final class SoundpostRuntime {
   public private(set) var report = PlaybackService.Report()
   private var stopping = false
 
-  public init(directory: URL = PlaybackHost.directory, waitingAmount: Int? = nil) throws {
-    lease = try PlaybackHost(directory: directory)
+  public convenience init(directory: URL = PlaybackHost.directory, waitingAmount: Int? = nil) throws {
+    try self.init(holding: PlaybackHost(directory: directory), waitingAmount: waitingAmount)
+  }
+
+  public init(holding lease: PlaybackHost, waitingAmount: Int? = nil) throws {
+    self.lease = lease
     choice = try lease.initialChoice(waitingAmount: waitingAmount)
     let renderer = engine
     service = PlaybackService(holding: lease, host: "Soundpost", board: renderer.board) {

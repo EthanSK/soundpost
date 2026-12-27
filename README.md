@@ -15,11 +15,11 @@ cd soundpost
 open dist/Soundpost.app
 ```
 
-Move the app to Applications to keep it there. Open the waveform in the menu bar. Connections and automatic lowering start off. Turn on **Allow app connections**, then run a client and approve only the actions you expect. Re-run a refused request after granting access. Turn off an action or forget the app to revoke access. Quit Soundpost to release playback.
+Move the app to Applications to keep it there. Open Soundpost from the Dock or the waveform in the menu bar. Connections and automatic lowering start off. Turn on **Allow app connections**, then run a client and approve only the actions you expect. Re-run a refused request after granting access. Turn off an action or forget the app to revoke access. Quit Soundpost to release playback.
 
 For Codex replies, allow Accessibility so Soundpost can check live Voice controls. For playback, macOS may ask for System Audio Recording. Soundpost has no microphone input, does not read conversations or a session database and does not save or send audio. Sound stays in memory while effects run. Levels and activity can still reveal what you are listening to. Check the requesting app and its developer before approving.
 
-If an older app already owns playback, Soundpost waits for the older version of Lights Action or Hey Mac to quit, then tries again. You can also choose **Try again** in the menu bar. Update the older app to a client build and quit its old process after playback is idle. On first setup, Soundpost keeps your previous Spotify reduction in dB if it can read it from Lights Action. Turn on **Lower Spotify during Codex replies** to use it. App permissions and the volume change for a gong are separate.
+If an older app already owns playback, Soundpost waits for the older version of Lights Action or Hey Mac to quit, then tries again. You can edit the level, reply switch and app access while waiting. Soundpost saves them immediately and applies them when it connects. New apps appear after their first request to Soundpost. Choose **Try again** to check for a free connection. Update the older app to a client build and quit its old process after playback is idle. On first setup, Soundpost keeps your previous Spotify reduction in dB if it can read it from Lights Action. Turn on **Lower Spotify during Codex replies** to use it. App permissions and the volume change for a gong are separate.
 
 ## Using the client in another app
 

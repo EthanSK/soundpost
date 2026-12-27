@@ -6,6 +6,14 @@ import SwiftUI
 @main struct SoundpostApp: App {
   @NSApplicationDelegateAdaptor(Coordinator.self) var coordinator
   var body: some Scene {
+    // The Dock and menu bar open one control window for the shared audio engine.
+    // Closing the window must leave playback and all subscribers running. — GPT-6.3 Astra
+    Window("Soundpost", id: "soundpost") {
+      ControlRoom(model: coordinator)
+    }
+    .windowStyle(.hiddenTitleBar)
+    .defaultSize(width: 610, height: 520)
+    .windowResizability(.contentMinSize)
     MenuBarExtra("Soundpost", systemImage: "waveform.path") {
       Panel(model: coordinator)
     }.menuBarExtraStyle(.window)
@@ -13,12 +21,20 @@ import SwiftUI
 }
 
 @MainActor final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
+  var version: String {
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+  }
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
   @Published var choice = ReplyPlaybackChoice.initial
   @Published var report = PlaybackService.Report()
   @Published var issue: String?
+  @Published var loginIssue: String?
+  @Published var settingsIssue: String?
+  @Published private var preferences: SoundpostPreferences?
+  var editable: Bool { running || preferences != nil }
   @Published var running = false
   private(set) var runtime: SoundpostRuntime?
-  private var waitingAmount: Int?
 
   @Published var startAtLogin = SMAppService.mainApp.status == .enabled
   func login(_ on: Bool) {
@@ -27,8 +43,8 @@ import SwiftUI
       if SMAppService.mainApp.status == .requiresApproval {
         SMAppService.openSystemSettingsLoginItems()
       }
-      issue = nil
-    } catch { issue = "Check Soundpost in System Settings → Login Items." }
+      loginIssue = nil
+    } catch { loginIssue = "Check Soundpost in System Settings → Login Items." }
     startAtLogin = SMAppService.mainApp.status == .enabled
   }
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -48,6 +64,21 @@ import SwiftUI
   }
   func connect() {
     guard runtime == nil else { return }
+    do {
+      let store = try preferences ?? SoundpostPreferences()
+      choice = try store.read()
+      preferences = store
+      settingsIssue = nil
+      do { report.apps = try store.permissions() }
+      catch { settingsIssue = "Couldn’t read the saved app permissions." }
+    } catch PlaybackHost.Fault.busy {
+      issue = "Another copy of Soundpost is already running."
+      return
+    } catch {
+      issue = "Couldn’t read Soundpost settings. Check access to Application Support."
+      return
+    }
+    guard let preferences else { return }
     // Older builds predate the exclusive playback lock.
     let id = "com.ethansk.LumaBeat"
     let paths = ["Lights Action", "Light Cue", "Mic Light"].map {
@@ -67,8 +98,9 @@ import SwiftUI
       }
     }
     do {
-      let owner = try SoundpostRuntime(waitingAmount: waitingAmount)
-      waitingAmount = nil
+      let lease = try PlaybackHost(preferences: preferences)
+      let owner = try SoundpostRuntime(holding: lease, waitingAmount: choice.amount)
+      self.preferences = nil
       runtime = owner
       choice = owner.choice
       owner.onChange = { [weak self] choice, report in
@@ -78,15 +110,30 @@ import SwiftUI
       issue = nil
       running = true
     } catch PlaybackHost.Fault.busy {
-      waitingAmount = PlaybackHost.previousReplyAmount() ?? waitingAmount
-      issue = "Another app still controls playback. Soundpost will try again when the older app quits."
+      issue = "Another app controls playback. Changes are saved now and take effect when it quits and Soundpost connects."
     } catch { issue = "Couldn’t open the local connection. Check access to Application Support." }
   }
   func save(replies: Bool? = nil, amount: Int? = nil, clients: Bool? = nil) {
     do {
-      try runtime?.update(replies: replies, amount: amount, clients: clients)
-      issue = nil
-    } catch { issue = "Couldn’t save your changes." }
+      if let runtime {
+        try runtime.update(replies: replies, amount: amount, clients: clients)
+      } else if let preferences {
+        choice = try preferences.save(replies: replies, amount: amount, clients: clients)
+      } else { throw PlaybackHost.Fault.storage }
+      settingsIssue = nil
+    } catch { settingsIssue = "Couldn’t save your changes." }
+  }
+  func edit(_ id: String, permission: PlaybackPermission? = nil, allowed: Bool = false) {
+    if let runtime {
+      if let permission { runtime.choose(id, permission, allowed) } else { runtime.forget(id) }
+      return
+    }
+    do {
+      guard let preferences else { throw PlaybackHost.Fault.storage }
+      try preferences.edit(id, permission: permission, allowed: allowed)
+      report.apps = try preferences.permissions()
+      settingsIssue = nil
+    } catch { settingsIssue = "Couldn’t save the app permissions." }
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     guard let runtime else { return .terminateNow }
@@ -108,98 +155,39 @@ extension PlaybackPermission {
 
 struct Panel: View {
   @ObservedObject var model: Coordinator
+  @Environment(\.openWindow) private var openWindow
+
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      HStack {
-        Image(systemName: "waveform.path").font(.title).foregroundStyle(.teal)
-        Text("Soundpost").font(.title2.bold())
-        Spacer()
-        Text(model.running ? "On this Mac" : "Waiting").font(.caption).foregroundStyle(.secondary)
-      }
-      if let issue = model.issue {
-        Text(issue).fixedSize(horizontal: false, vertical: true).foregroundStyle(.orange)
-        if !model.running { Button("Try again", action: model.connect) }
-      }
-      Toggle("Open at login", isOn: Binding(get: { model.startAtLogin }, set: model.login))
-      if model.running {
+      Button {
+        openWindow(id: "soundpost")
+        NSApp.activate(ignoringOtherApps: true)
+      } label: {
+        HStack {
+          Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34)
+          Text("Soundpost").font(.title2.bold())
+          Text(model.version).foregroundStyle(.secondary)
+          Spacer()
+          Image(systemName: "macwindow")
+        }.contentShape(Rectangle())
+      }.buttonStyle(.plain).help("Open Soundpost")
+      ConnectionNotice(model: model)
+      LoginControl(model: model)
+      if model.editable {
         Divider()
-        Toggle(
-          "Lower Spotify during Codex replies",
-          isOn: Binding(get: { model.choice.enabled }, set: { model.save(replies: $0) })
-        )
-        .help("Lower the music during replies, then fade back to the original volume.")
-        if model.choice.enabled {
-          Stepper(
-            "Lower by \(model.choice.amount) dB",
-            value: Binding(get: { model.choice.amount }, set: { model.save(amount: $0) }),
-            in: ReplyPlaybackChoice.amounts)
-          if !AXIsProcessTrusted() {
-            Button("Open Accessibility settings") {
-              if let url = URL(
-                string:
-                  "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-              {
-                NSWorkspace.shared.open(url)
-              }
-            }
-            Text("Allow Soundpost to check the call controls.").font(.caption)
-          }
-        }
+        ReplyControls(model: model)
         Divider()
-        Toggle(
-          "Allow app connections",
-          isOn: Binding(get: { model.choice.apps }, set: { model.save(clients: $0) })
-        )
-        .help(
-          "Each app needs your permission for each action. Turning this off stops all subscriptions."
-        )
-        if model.report.state == "unavailable" {
-          Text("App connections unavailable").foregroundStyle(.orange)
-        }
-        if model.report.apps.isEmpty {
-          Text("Apps appear here when they ask for access. Audio stays on this Mac.")
-            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        } else {
-          ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-              ForEach(model.report.apps) { app in
-                VStack(alignment: .leading, spacing: 6) {
-                  HStack {
-                    Text(app.name).fontWeight(.semibold).lineLimit(1)
-                    Spacer()
-                    Button("Forget") { model.runtime?.forget(app.id) }.font(.caption)
-                  }
-                  Text(
-                    app.team.isEmpty
-                      ? "This build · " + String(app.id.prefix(10)) : "Developer team " + app.team
-                  )
-                  .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                  ForEach(PlaybackPermission.allCases, id: \.self) { key in
-                    if let access = app.access[key] {
-                      Toggle(
-                        key.title,
-                        isOn: Binding(
-                          get: { access == .allowed },
-                          set: { model.runtime?.choose(app.id, key, $0) })
-                      )
-                      .disabled(!model.choice.apps)
-                      if access == .waiting {
-                        Text("Waiting for permission").font(.caption).foregroundStyle(.secondary)
-                      }
-                    }
-                  }
-                }.padding(10).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-              }
-            }
-          }.frame(
-            height: min(
-              265, CGFloat(model.report.apps.reduce(0) { $0 + 70 + $1.access.count * 51 })))
+        ConnectionControls(model: model)
+        if !model.report.apps.isEmpty {
+          ScrollView { AppPermissions(model: model) }
+            .frame(height: min(265, CGFloat(model.report.apps.reduce(0) {
+              $0 + 70 + $1.access.count * 51
+            })))
         }
       }
       Divider()
       HStack {
-        Link(
-          "Setup and examples", destination: URL(string: "https://ethansk.github.io/soundpost/")!)
+        SetupLink()
         Spacer()
         Button("Quit Soundpost") { NSApp.terminate(nil) }.keyboardShortcut("q")
       }.font(.callout)
