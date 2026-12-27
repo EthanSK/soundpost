@@ -251,5 +251,6 @@ struct Panel: View {
         Button("Quit Soundpost") { NSApp.terminate(nil) }.keyboardShortcut("q")
       }.font(.callout)
     }.toggleStyle(.switch).padding(percent > 130 ? 10 : 18)
+      .disclosureGroupStyle(DisclosureHeading())
   }
 }

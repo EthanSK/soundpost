@@ -68,6 +68,7 @@ struct ControlRoom: View {
         }
       }
     }.toggleStyle(.switch).tint(amber)
+      .disclosureGroupStyle(DisclosureHeading())
       .frame(minWidth: 360, maxWidth: .infinity, minHeight: 280, maxHeight: .infinity)
       .background {
         ZStack {
