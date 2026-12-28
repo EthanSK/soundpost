@@ -41,8 +41,12 @@ final class FilterPanelTests: XCTestCase {
     for width in [188.0, 460.0] {
       for state in [0, 1, 2] {
         let metrics = FilterLevels(initial: state == 2 ? [client.id: reading] : [:])
-        let root = LiveFilter(levels: metrics, apps: [client], enabled: state > 0)
-          .frame(width: width).padding().background(Color.black).environment(\.colorScheme, .dark)
+        let root = LiveFilter(
+          levels: metrics,
+          context: FilterContext(apps: [client], running: true, connections: state > 0),
+          sections: SettingsSections()
+        )
+        .frame(width: width).padding().background(Color.black).environment(\.colorScheme, .dark)
         let renderer = ImageRenderer(content: root)
         let image = try XCTUnwrap(renderer.cgImage)
         XCTAssertLessThan(image.height, 630)

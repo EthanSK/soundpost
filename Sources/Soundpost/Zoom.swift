@@ -41,12 +41,30 @@ enum Zoom {
   }
 }
 
+// The main window and the graph share a setting. The pinch itself is
+// local to the window until the gesture finishes. — GPT-6.3 Astra
+@MainActor struct WindowZoom: DynamicProperty {
+  @AppStorage(Zoom.key) private var percent = 100
+  @GestureState private var magnification: CGFloat = 1
+
+  private func scaled(_ factor: CGFloat) -> Int {
+    Zoom.limit(Int((CGFloat(Zoom.limit(percent)) * factor).rounded()))
+  }
+  var scale: CGFloat { CGFloat(scaled(magnification)) / 100 }
+  var gesture: some Gesture {
+    MagnifyGesture()
+      .updating($magnification) { value, state, _ in state = value.magnification }
+      .onEnded { value in percent = scaled(value.magnification) }
+  }
+}
+
 struct ZoomCommands: Commands {
   @AppStorage(Zoom.key) private var percent = 100
   var body: some Commands {
     CommandGroup(after: .toolbar) {
       Button("Zoom In") { percent = Zoom.change(percent, by: 1) }
-        .keyboardShortcut("=", modifiers: [.command, .shift]).disabled(percent >= Zoom.range.upperBound)
+        .keyboardShortcut("=", modifiers: [.command, .shift]).disabled(
+          percent >= Zoom.range.upperBound)
       Button("Zoom Out") { percent = Zoom.change(percent, by: -1) }
         .keyboardShortcut("-").disabled(percent <= Zoom.range.lowerBound)
       Button("Actual Size") { percent = 100 }.keyboardShortcut("0")

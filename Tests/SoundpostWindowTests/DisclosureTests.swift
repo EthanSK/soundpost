@@ -152,6 +152,48 @@ import XCTest
     }
   }
 
+  func testSourceDisclosureKeepsUnappliedSelection() async throws {
+    _ = NSApplication.shared
+    let editor = ReferenceDraft(source: .init())
+    editor.selection.mode = .external
+    let window = NSPanel(
+      contentRect: NSRect(x: -20000, y: -20000, width: 470, height: 380),
+      styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let view = NSHostingView(
+      rootView: ReferencePicker(editor: editor)
+        .disclosureGroupStyle(DisclosureHeading())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxHeight: .infinity, alignment: .top))
+    window.contentView = view
+    window.orderBack(nil)
+    func settle() async throws -> CGFloat {
+      for _ in 0..<3 {
+        view.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(25))
+      }
+      return view.fittingSize.height
+    }
+    let folded = try await settle()
+    for (index, x) in [CGFloat(7), 84, 445, 7].enumerated() {
+      try click(.init(x: x, y: view.bounds.height - 15), in: window)
+      let height = try await settle()
+      if index.isMultiple(of: 2) {
+        XCTAssertGreaterThan(height, folded + 60)
+      } else {
+        XCTAssertEqual(height, folded, accuracy: 1)
+      }
+      XCTAssertTrue(editor.edited)
+      XCTAssertEqual(editor.selection.mode, .external)
+      XCTAssertEqual(editor.saved.mode, .mac)
+    }
+    editor.cancel()
+    XCTAssertFalse(editor.edited)
+    XCTAssertEqual(editor.selection.mode, .mac)
+    XCTAssertFalse(window.isKeyWindow)
+  }
+
   func testSidebarAndHeadingsStayInSync() async throws {
     _ = NSApplication.shared
     let model = Coordinator()

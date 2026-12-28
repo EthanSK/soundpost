@@ -3,7 +3,7 @@ import SwiftUI
 enum SettingsSection: String, CaseIterable, Identifiable {
   case spotify = "Spotify"
   case sources = "Audio Sources"
-  case mic = "Filter Mac audio"
+  case mic = "Mic filter"
   case access = "App Access"
   case chimes = "Short sounds"
 
@@ -15,14 +15,6 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case .mic: "mic"
     case .access: "app.connected.to.app.below.fill"
     case .chimes: "bell"
-    }
-  }
-  var shortcut: String {
-    switch self {
-    case .sources: "Sources"
-    case .mic: "Mic"
-    case .chimes: "Chimes"
-    default: rawValue
     }
   }
   var help: String {
@@ -39,6 +31,13 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 // “Collapse all” affects the view for this app session only. Keep it independent
 // of the audio host, the individual source preferences and their drafts. — GPT-6.3 Astra
 @MainActor @Observable final class SettingsSections {
+  var destination: SettingsSection?
+  let reference = ReferenceDraft()
+  func show(_ section: SettingsSection) {
+    set(section, open: true)
+    destination = section
+  }
+
   private var folded: Set<SettingsSection> = []
   var allClosed: Bool { folded.count == SettingsSection.allCases.count }
   var allOpen: Bool { folded.isEmpty }
@@ -56,16 +55,14 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 
 struct SettingsNavigation: View {
   let sections: SettingsSections
-  let appCount: Int
+  let pending: Int
   let compact: Bool
-  let jump: (SettingsSection) -> Void
 
   private var links: some View {
     ForEach(SettingsSection.allCases) { section in
-      let title = section == .access ? "\(section.shortcut) (\(appCount))" : section.shortcut
+      let title = section == .access && pending > 0 ? "App Access (\(pending))" : section.rawValue
       Button {
-        sections.set(section, open: true)
-        jump(section)
+        sections.show(section)
       } label: {
         Label(title, systemImage: section.icon)
           .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
@@ -125,6 +122,7 @@ struct SettingsCard<Content: View>: View {
   let section: SettingsSection
   @Binding var expanded: Bool
   let narrow: Bool
+  var model: Coordinator? = nil
   @ViewBuilder let content: Content
 
   var body: some View {
@@ -132,7 +130,25 @@ struct SettingsCard<Content: View>: View {
       DisclosureGroup(isExpanded: $expanded) {
         EmptyView()
       } label: {
-        Label(section.rawValue, systemImage: section.icon).font(.headline)
+        let title = Label(section.rawValue, systemImage: section.icon).font(.headline)
+        if let model, !expanded || section == .access {
+          let summary = SectionSummary(section: section, model: model)
+            .font(.caption).foregroundStyle(Color.white.opacity(0.72))
+          if narrow {
+            VStack(alignment: .leading, spacing: 3) {
+              title
+              summary.fixedSize(horizontal: false, vertical: true)
+            }
+          } else {
+            HStack {
+              title.fixedSize()
+              Spacer()
+              summary.multilineTextAlignment(.trailing)
+            }
+          }
+        } else {
+          title
+        }
       }.disclosureGroupStyle(DisclosureHeading(inset: narrow ? 10 : 16))
         .foregroundStyle(Color(red: 1, green: 0.72, blue: 0.39))
         .help(expanded ? "Collapse \(section.rawValue)." : "Expand \(section.rawValue).")
@@ -151,5 +167,59 @@ struct SettingsCard<Content: View>: View {
     .overlay(
       RoundedRectangle(cornerRadius: 15).stroke(.white.opacity(0.09)).allowsHitTesting(false)
     )
+  }
+}
+
+// Keep fast readings local to the mic summary. Folding never starts a mic
+// or changes what a client is allowed to share. — GPT-6.3 Astra
+private struct SectionSummary: View {
+  let section: SettingsSection
+  let model: Coordinator
+
+  var body: some View {
+    switch section {
+    case .spotify:
+      Text(model.running ? PlaybackSummary(model: model).reply : "Playback unavailable")
+    case .sources:
+      Text(count(model.choice.sources.count))
+    case .mic:
+      if model.sections.reference.edited {
+        Text("Source changes not applied").foregroundStyle(.orange)
+      } else {
+        MicSummary(context: FilterContext(model), levels: model.levels)
+      }
+    case .access:
+      if model.pendingRequests > 0 {
+        Text("\(model.pendingRequests) waiting").foregroundStyle(.orange)
+      } else {
+        Text(count(model.report.apps.count))
+      }
+    case .chimes:
+      Text(
+        model.running && model.report.watchingCues
+          ? "Watching for short sounds" : "Not watching for short sounds")
+    }
+  }
+  private func count(_ apps: Int) -> String { apps == 1 ? "1 app" : "\(apps) apps" }
+}
+
+private struct MicSummary: View {
+  let context: FilterContext
+  @ObservedObject var levels: FilterLevels
+  var body: some View {
+    if let notice = context.notice(levels) {
+      Text(notice.title)
+    } else {
+      let active = context.apps.filter { $0.canReportFilter && levels.readings[$0.id] != nil }
+      if active.count == 1, let app = active.first, let reading = levels.readings[app.id] {
+        let effect =
+          reading.state.isMeasured
+          ? ((reading.totalReduction ?? 0) > 0 ? "Removing sound" : "Nothing removed")
+          : (reading.state == .waiting ? "Waiting for playback" : "Playback unavailable")
+        Text("\(app.name) · \(effect)")
+      } else {
+        Text("\(active.count) apps sharing mic levels")
+      }
+    }
   }
 }

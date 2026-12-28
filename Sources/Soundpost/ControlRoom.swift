@@ -7,12 +7,8 @@ struct ControlRoom: View {
   @ObservedObject var model: Coordinator
   private let amber = Color(red: 1, green: 0.72, blue: 0.39)
 
-  @AppStorage(Zoom.key) private var percent = 100
-  @State private var destination: SettingsSection?
-  @GestureState private var magnification: CGFloat = 1
-  private var scale: CGFloat {
-    CGFloat(Zoom.limit(Int((CGFloat(Zoom.limit(percent)) * magnification).rounded()))) / 100
-  }
+  private var zoom = WindowZoom()
+  private var scale: CGFloat { zoom.scale }
   private var status: String {
     if model.running { return "Running on this Mac" }
     if model.issue != nil { return model.editable ? "Waiting for playback" : "Setup needed" }
@@ -36,8 +32,8 @@ struct ControlRoom: View {
       GeometryReader { bounds in
         let compact = bounds.size.width < 620 || bounds.size.width / scale < 500
         let navigation = SettingsNavigation(
-          sections: model.sections, appCount: model.report.apps.count, compact: compact
-        ) { destination = $0 }
+          sections: model.sections, pending: model.pendingRequests, compact: compact
+        )
         VStack(spacing: 0) {
           if compact { navigation }
           HStack(spacing: 0) {
@@ -74,7 +70,8 @@ struct ControlRoom: View {
                   startPoint: CGPoint(x: size.width * 0.55, y: 0),
                   endPoint: CGPoint(x: size.width, y: 0)), lineWidth: 0.8)
             }
-          }.accessibilityHidden(true)
+          }.frame(height: 64).clipped().frame(maxHeight: .infinity, alignment: .top)
+            .accessibilityHidden(true)
         }.ignoresSafeArea()
       }.preferredColorScheme(.dark)
   }
@@ -95,19 +92,13 @@ struct ControlRoom: View {
               .scaleEffect(scale, anchor: .topLeading)
           }
         }
-        .onChange(of: destination) { _, target in
+        .onChange(of: model.sections.destination, initial: true) { _, target in
           guard let target else { return }
-          destination = nil
+          model.sections.destination = nil
           proxy.scrollTo(target, anchor: .top)
         }
       }
-      .simultaneousGesture(
-        MagnifyGesture()
-          .updating($magnification) { value, state, _ in state = value.magnification }
-          .onEnded { value in
-            percent = Zoom.limit(
-              Int((CGFloat(Zoom.limit(percent)) * value.magnification).rounded()))
-          })
+      .simultaneousGesture(zoom.gesture)
     }
   }
 
@@ -121,9 +112,9 @@ struct ControlRoom: View {
         SourceList(model: model)
       }
       section(.mic, narrow) {
-        LiveFilter(levels: model.levels, apps: model.report.apps, enabled: model.running && model.choice.apps)
+        LiveFilter(levels: model.levels, context: FilterContext(model), sections: model.sections)
         Divider()
-        ReferencePicker().disabled(!model.editable)
+        ReferencePicker(editor: model.sections.reference).disabled(!model.editable)
         Divider()
         MicrophoneControls(check: model.filterCheck).disabled(!model.editable)
         FilterCheckView(check: model.filterCheck)
@@ -157,7 +148,9 @@ struct ControlRoom: View {
   private func section<Content: View>(
     _ section: SettingsSection, _ narrow: Bool, @ViewBuilder content: () -> Content
   ) -> some View {
-    SettingsCard(section: section, expanded: model.sections.binding(section), narrow: narrow) {
+    SettingsCard(
+      section: section, expanded: model.sections.binding(section), narrow: narrow, model: model
+    ) {
       content().disabled(section != .mic && !model.editable)
     }.id(section)
   }
@@ -170,7 +163,7 @@ private struct MicrophoneControls: View {
     VStack(alignment: .leading, spacing: 10) {
       Toggle("Check for extra reflections", isOn: $settings.reflections)
       Text(
-        "Lights Action and Hey Mac check for more of the sound that bounces off the walls when you use speakers."
+        "Lights Action and Hey Mac also check for speaker sound that bounces off walls. It counts towards the speaker total."
       )
       .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       Divider()
@@ -178,7 +171,7 @@ private struct MicrophoneControls: View {
       Text("Keep sounds like a fan from lighting up the microphone light in Lights Action.")
         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       Text(
-        "The playback source applies to apps that check overall sound levels. Hey Mac still checks Codex separately for voice commands."
+        "Hey Mac uses the filter settings but doesn’t show live levels here. It checks Codex separately for voice commands."
       )
       .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
@@ -309,7 +302,7 @@ struct ConnectionControls: View {
 // a reply or request a brief lowering is a separate choice on each app card.
 struct PlaybackSummary: View {
   @ObservedObject var model: Coordinator
-  private var reply: String {
+  var reply: String {
     if !model.choice.enabled { return "Reply lowering is off" }
     if model.trusted == false { return "Allow Accessibility to detect Voice calls." }
     switch model.report.reply {

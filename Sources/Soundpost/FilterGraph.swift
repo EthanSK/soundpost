@@ -46,48 +46,56 @@ struct GraphButton: View {
 
 struct FilterGraphWindow: View {
   @ObservedObject var model: Coordinator
+  private var zoom = WindowZoom()
   var body: some View {
-    FilterGraph(
-      levels: model.levels, apps: model.report.apps,
-      enabled: model.running && model.choice.apps)
-  }
-}
-
-struct FilterGraph: View {
-  @ObservedObject var levels: FilterLevels
-  let apps: [PlaybackApp]
-  let enabled: Bool
-  var body: some View {
+    let scale = zoom.scale
     ScrollView {
-      VStack(alignment: .leading, spacing: 16) {
-        HStack {
-          Label("Microphone reduction", systemImage: "chart.xyaxis.line")
-            .font(.title3.weight(.semibold))
-          Spacer()
-          Text("Last 30 seconds").foregroundStyle(.secondary)
-        }
-        if let message = levels.message(enabled: enabled) {
-          ContentUnavailableView(
-            "No live readings", systemImage: "mic.slash",
-            description: Text(message)
-          )
-          .frame(maxWidth: .infinity, minHeight: 210)
-        } else {
-          ForEach(apps) { app in
-            if let reading = levels.readings[app.id] {
-              ReductionPlot(
-                name: app.name, history: levels.history[app.id] ?? FilterHistory(),
-                reading: reading)
-            }
-          }
-        }
-        Text("Only the app’s microphone reading changes. Your calls and recordings stay the same.")
-          .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+      ZoomLayout(scale: scale) {
+        FilterGraph(levels: model.levels, context: FilterContext(model), sections: model.sections)
+          .padding(14).scaleEffect(scale, anchor: .topLeading)
+      }
     }
+    .simultaneousGesture(zoom.gesture)
     .frame(minWidth: 380, minHeight: 290)
     .background(Color(red: 0.106, green: 0.075, blue: 0.075))
     .preferredColorScheme(.dark)
+  }
+}
+
+private struct FilterGraph: View {
+  @ObservedObject var levels: FilterLevels
+  let context: FilterContext
+  let sections: SettingsSections
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      ViewThatFits(in: .horizontal) {
+        HStack {
+          Label("Microphone reduction", systemImage: "chart.xyaxis.line").fixedSize()
+          Spacer()
+          Text("Last 30 seconds").font(.callout).foregroundStyle(.secondary).fixedSize()
+        }
+        VStack(alignment: .leading) {
+          Text("Microphone reduction")
+          Text("Last 30 seconds").font(.callout).foregroundStyle(.secondary)
+        }
+      }.font(.title3.weight(.semibold))
+      if let notice = context.notice(levels) {
+        FilterNoticeView(notice: notice, sections: sections)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(16).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+      } else {
+        ForEach(context.apps.filter(\.canReportFilter)) { app in
+          if let reading = levels.readings[app.id] {
+            ReductionPlot(
+              name: app.name, history: levels.history[app.id] ?? FilterHistory(),
+              reading: reading)
+          }
+        }
+      }
+      Text(FilterStyle.scope)
+        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }.frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
@@ -95,100 +103,130 @@ private struct ReductionPlot: View {
   let name: String
   let history: FilterHistory
   let reading: FilterReading
-  private let playback = Color.mint
-  private let noise = Color(red: 1, green: 0.72, blue: 0.39)
 
-  private func measure(_ title: String, _ amount: Double, _ color: Color) -> some View {
-    HStack(spacing: 5) {
-      Circle().fill(color).frame(width: 8, height: 8)
-      Text(title)
-      Text(String(format: "%.1f dB", amount)).monospacedDigit().foregroundStyle(color)
-    }.font(.callout).fixedSize()
+  var body: some View {
+    let points = history.measured(at: reading.at)
+    let peak = points.compactMap(\.totalReduction).max() ?? 0
+    VStack(alignment: .leading, spacing: 8) {
+      FilterSummary(name: name, reading: reading, showHistoryKey: !points.isEmpty)
+      if !points.isEmpty {
+        Text("Most removed · \(FilterReading.amount(peak))")
+          .monospacedDigit().font(.caption).foregroundStyle(.secondary)
+        FilterTimeline(points: points, end: reading.at, kind: .removed)
+          .frame(height: 145)
+          .accessibilityLabel("Sound removed over the last 30 seconds")
+          .accessibilityValue("Most removed, \(FilterReading.amount(peak))")
+        Text("Taller bars mean more removed. Dots mean nothing removed. Gaps mean no reading.")
+          .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Divider()
+        Text("What got through").font(.headline)
+        if let input = reading.input, let output = reading.output {
+          Text(String(format: "Mic %.1f dBFS  →  After filtering %.1f dBFS", input, output))
+            .monospacedDigit().font(.callout).fixedSize(horizontal: false, vertical: true)
+        }
+        FilterTimeline(points: points, end: reading.at, kind: .levels)
+          .frame(height: 97)
+          .accessibilityLabel("Microphone level before and after filtering")
+          .accessibilityValue(
+            String(
+              format: "Highest level after filtering, %.1f dBFS",
+              points.compactMap(\.output).max() ?? 0))
+        Text("White shows the mic level. Grey shows what’s left. Each app decides when to react.")
+          .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
+      FilterSource(reading: reading)
+    }
+    .padding(12).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+  }
+}
+
+// Use the same time scale for “what it’s reducing it by” and what got
+// through. One column per measured interval, never a line across a gap.
+// These are levels before the app decides to light up. — GPT-6.3 Astra
+private struct FilterTimeline: View {
+  enum Kind { case removed, levels }
+  let points: [FilterReading]
+  let end: Double
+  let kind: Kind
+
+  private var bounds: ClosedRange<Double> {
+    switch kind {
+    case .removed:
+      return 0...max(30, ceil((points.compactMap(\.totalReduction).max() ?? 0) / 10) * 10)
+    case .levels:
+      let low = min(-72, floor((points.compactMap(\.output).min() ?? 0) / 12) * 12)
+      let high = max(0, ceil((points.compactMap(\.input).max() ?? 0) / 12) * 12)
+      return low...high
+    }
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack(alignment: .firstTextBaseline) {
-        Text(name).font(.headline)
-        Spacer()
-        if let input = reading.input, let output = reading.output {
-          Text(String(format: "%.1f dB less", max(0, input - output)))
-            .font(.title2.weight(.medium)).monospacedDigit()
-        }
-      }
-      Text(LiveFilter.status(reading.state) + " · " + reading.source.label)
-        .foregroundStyle(.secondary)
-      if let removed = reading.playbackReduction, let steady = reading.noiseReduction {
-        ViewThatFits(in: .horizontal) {
-          HStack(spacing: 18) {
-            measure("Playback", removed, playback)
-            measure("Steady noise", steady, noise)
-          }
-          VStack(alignment: .leading) {
-            measure("Playback", removed, playback)
-            measure("Steady noise", steady, noise)
-          }
-        }
-      }
-      let points = history.measured(at: reading.at)
-      // Each column covers a single measured interval. Gaps are missing
-      // readings, not zero reduction or interpolated audio. — GPT-6.3 Astra
-      Chart(points, id: \.at) { point in
-        let seconds = point.at - reading.at
-        let first = point.playbackReduction ?? 0
-        let second = point.noiseReduction ?? 0
+    GeometryReader { size in
+      timeline(ticks: size.size.width < 225 ? [-30, 0] : [-30, -15, 0])
+    }
+  }
+
+  private func timeline(ticks: [Double]) -> some View {
+    let range = bounds
+    return Chart(points, id: \.at) { point in
+      let seconds = point.at - end
+      if kind == .removed, let first = point.playbackReduction, let second = point.noiseReduction {
         RectangleMark(
           xStart: .value("Start", seconds - FilterReading.interval),
           xEnd: .value("End", seconds), yStart: .value("Base", 0.0),
-          yEnd: .value("Playback", first)
-        )
-        .foregroundStyle(playback)
+          yEnd: .value("Speakers", first)
+        ).foregroundStyle(FilterStyle.speaker)
         RectangleMark(
           xStart: .value("Start", seconds - FilterReading.interval),
-          xEnd: .value("End", seconds), yStart: .value("Playback", first),
+          xEnd: .value("End", seconds), yStart: .value("Speakers", first),
           yEnd: .value("Total", first + second)
-        )
-        .foregroundStyle(noise)
+        ).foregroundStyle(FilterStyle.noise)
         if first + second == 0 {
           PointMark(x: .value("Time", seconds), y: .value("Reduction", 0.0))
             .symbolSize(15).foregroundStyle(Color.white.opacity(0.8))
         }
+      } else if let input = point.input, let output = point.output {
+        RectangleMark(
+          xStart: .value("Start", seconds - FilterReading.interval),
+          xEnd: .value("End", seconds), yStart: .value("Base", range.lowerBound),
+          yEnd: .value("After filtering", output)
+        ).foregroundStyle(FilterStyle.remaining.opacity(0.8))
+        RuleMark(
+          xStart: .value("Start", seconds - FilterReading.interval),
+          xEnd: .value("End", seconds), y: .value("Microphone", input)
+        )
+        .lineStyle(StrokeStyle(lineWidth: 2)).foregroundStyle(.white)
       }
-      .chartXScale(domain: -FilterHistory.duration...0)
-      .chartYScale(
-        domain:
-          0...max(
-            12,
-            ceil(
-              (points.map {
-                ($0.playbackReduction ?? 0) + ($0.noiseReduction ?? 0)
-              }.max() ?? 0) / 6) * 6)
-      )
-      .chartXAxis {
-        AxisMarks(values: [-30.0, -20.0, -10.0, 0.0]) { value in
-          AxisGridLine()
-          AxisValueLabel(anchor: value.as(Double.self) == 0 ? .topTrailing : .topLeading) {
-            if let time = value.as(Double.self) {
-              Text(time == 0 ? "Now" : "\(Int(time)) s")
-            }
+    }
+    .chartXScale(
+      domain: -FilterHistory.duration...0, range: .plotDimension(startPadding: 2, endPadding: 2)
+    )
+    .chartYScale(domain: range)
+    .chartXAxis {
+      AxisMarks(values: ticks) { value in
+        AxisGridLine()
+        AxisValueLabel(
+          anchor: value.as(Double.self) == 0
+            ? .topTrailing : (value.as(Double.self) == -15 ? .top : .topLeading)
+        ) {
+          if let time = value.as(Double.self) {
+            Text(time == 0 ? "Now" : "\(Int(time)) s")
           }
         }
       }
-      .chartYAxis {
-        AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-          AxisGridLine()
-          AxisValueLabel { if let dB = value.as(Double.self) { Text("\(dB.formatted()) dB") } }
+    }
+    .chartYAxis {
+      AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+        AxisGridLine()
+        AxisValueLabel {
+          if let dB = value.as(Double.self) {
+            Text("\(Int(dB)) \(kind == .removed ? "dB" : "dBFS")")
+              .frame(width: 54, alignment: .trailing)
+          }
         }
       }
-      .chartPlotStyle { $0.padding(.bottom, 3).clipped() }
-      .frame(height: 175)
-      if let input = reading.input, let output = reading.output {
-        Text(String(format: "Microphone %.1f dBFS  →  After filtering %.1f dBFS", input, output))
-          .monospacedDigit().font(.callout)
-      }
-      Text("Taller bars mean more sound removed. Dots at 0 dB mean nothing was removed.")
-        .fixedSize(horizontal: false, vertical: true).font(.caption).foregroundStyle(.secondary)
     }
-    .padding(14).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+    .chartPlotStyle { $0.padding(.vertical, 3).clipped() }
+    .accessibilityElement(children: .ignore)
   }
 }

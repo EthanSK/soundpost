@@ -17,19 +17,19 @@ open dist/Soundpost.app
 
 Move the app to Applications to keep it there. Open Soundpost from the Dock or the waveform in the menu bar. Connections and automatic lowering start off. Turn on **Allow app connections**, then run a client and approve only the actions you expect. Re-run a refused request after granting access. Turn off an action or forget the app to revoke access. Quit Soundpost to release playback.
 
-Resize the main window from any edge or corner. Use the **−** and **+** buttons, pinch on a trackpad, or press **⌘−** and **⌘+** (also **⌘=**, **⌘⇧=** or the numeric keypad) to zoom between 75% and 175%. Click the percentage or press **⌘0** to reset it. The menu bar panel uses the same zoom setting. Click its Soundpost heading to open the full window.
+Resize the main window from any edge or corner. Use the **−** and **+** buttons, pinch on a trackpad, or press **⌘−** and **⌘+** (also **⌘=**, **⌘⇧=** or the numeric keypad) to zoom between 75% and 175%. Click the percentage or press **⌘0** to reset it. The graph and menu bar panel use the same zoom setting. Click the panel’s Soundpost heading to open the full window.
 
 ### See what is playing
 
-**Filter Mac audio** adjusts the microphone checks in compatible versions of Lights Action and Hey Mac. **Check for extra reflections** helps when the microphone also picks up sound bouncing around the room. **Reduce steady background noise** keeps a constant low sound from lighting up the microphone light. Both start on. The apps still choose when to listen. Your calls, recordings and speaker volume stay the same.
+**Mic filter** adjusts the microphone checks in compatible versions of Lights Action and Hey Mac. **Check for extra reflections** helps when the microphone also picks up sound bouncing around the room. **Reduce steady background noise** keeps a constant low sound from lighting up the microphone light. Both start on. The apps still choose when to listen. Your calls, recordings and speaker volume stay the same.
 
-Choose **Mic** to see the microphone level, what remains after matching playback, and what remains after reducing steady noise. Each reduction is measured against the previous stage. Compatible apps send numbers only.
+Choose **Mic filter** to see the microphone level, what remains after matching playback, and what remains after reducing steady noise. Each reduction is measured against the previous stage. Compatible apps send numbers only. Lights Action reports levels here. Hey Mac uses the filter settings without reporting its levels.
 
-Click **Open graph** in the sidebar or under **Mic** to see the last 30 seconds of measurements for each reporting app. Mint bars show playback removed and amber bars show steady noise removed. A dot at 0 dB means nothing was removed. A gap means there was no measurement. If the graph is waiting for levels, check that **Microphone** and **Filter Mac audio** are on in Lights Action and that lighting is running.
+Click **Open graph** in the sidebar or under **Mic filter** to see the last 30 seconds of measurements for each reporting app. Mint bars show playback removed and amber bars show steady noise removed. A dot at 0 dB means nothing was removed. A gap means there was no measurement. **What got through** compares the original mic level in white with the remaining level in grey. It shows the level before the app decides to react. If the graph is waiting for levels, check that **Microphone** and **Filter Mac audio** are on in Lights Action and that lighting is running.
 
-Click any section heading to fold or unfold it. The sidebar has **Collapse all** and **Expand all**. Choosing a section opens it and scrolls to it. In a narrow window, use **Sections** at the top. Folding sections leaves your settings and audio alone.
+Click any section heading to fold or unfold it. The sidebar has **Collapse all** and **Expand all**. Choosing a section opens it and scrolls to it. In a narrow window, use **Sections** at the top. Folded headings show the current status, including any unapplied source changes. Folding sections leaves your settings and audio alone.
 
-The **Playback source** meter shows the sound being compared. A moving meter with 0 dB removed means the microphone filter found no matching sound to remove. You can set loopback to follow one output. When you switch to other speakers, the app uses Mac playback until you switch back.
+The **Playback source** meter shows the sound being compared. A moving playback meter alone doesn’t mean anything was removed from the mic level. You can set loopback to follow one output. When you switch to other speakers, the app uses Mac playback until you switch back.
 
 Under **Sound to remove**, choose Mac playback, an interface’s stereo loopback channels, or a [trusted local app or script](PROTOCOL.md#speaker-audio). Use a speaker mix without your microphone. Click **Apply source**. The filter tries Mac playback if the selected source stops. Voice commands still use a specific app’s sound.
 

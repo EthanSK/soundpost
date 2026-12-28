@@ -20,7 +20,7 @@ import SwiftUI
       FilterGraphWindow(model: coordinator)
     }
     .defaultLaunchBehavior(.suppressed)
-    .defaultSize(width: 650, height: 460)
+    .defaultSize(width: 650, height: 640)
     .windowResizability(.contentMinSize)
     MenuBarExtra("Soundpost", systemImage: "waveform.path") {
       Panel(model: coordinator)
@@ -34,6 +34,9 @@ import SwiftUI
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+  var pendingRequests: Int {
+    report.apps.reduce(0) { $0 + $1.access.values.filter { $0 == .waiting }.count }
+  }
   let sections = SettingsSections()
   let levels = FilterLevels()
   lazy var filterCheck = FilterCheck(
@@ -236,9 +239,7 @@ struct Panel: View {
         Divider()
         ConnectionControls(model: model, compact: !showPermissions)
         if !model.report.apps.isEmpty {
-          let pending = model.report.apps.reduce(0) {
-            $0 + $1.access.values.filter { $0 == .waiting }.count
-          }
+          let pending = model.pendingRequests
           DisclosureGroup(isExpanded: $showPermissions) {
             AppPermissions(model: model)
               .disabled(!model.editable)

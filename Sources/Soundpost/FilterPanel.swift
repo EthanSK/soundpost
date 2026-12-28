@@ -11,18 +11,13 @@ import SwiftUI
   private(set) var history = [String: FilterHistory]()
   init(initial: [String: FilterReading] = [:]) { receive(initial) }
 
-  func receive(_ snapshot: [String: FilterReading], now: Double = ProcessInfo.processInfo.systemUptime) {
+  func receive(
+    _ snapshot: [String: FilterReading], now: Double = ProcessInfo.processInfo.systemUptime
+  ) {
     let fresh = snapshot.filter { $0.value.isFresh(at: now) }
     history = history.filter { fresh[$0.key] != nil }
     for (id, reading) in fresh { history[id, default: FilterHistory()].append(reading, now: now) }
     readings = fresh
-  }
-
-  func message(enabled: Bool) -> String? {
-    if !enabled { return "Allow app connections in App Access to see live levels." }
-    if failed { return "Can’t receive live levels." }
-    guard readings.isEmpty else { return nil }
-    return "Waiting for an app to report microphone levels. In Lights Action, turn on Microphone and Filter Mac audio. If lighting is paused, click Resume."
   }
 
   private var receiver: FilterReadingReceiver?
@@ -109,12 +104,30 @@ extension SpeakerSource.Mode {
   }
 }
 
+// A folded heading reads the same draft as the controls. A draft survives
+// navigation but never starts a feed or changes the source until Apply. — GPT-6.3 Astra
+@MainActor @Observable final class ReferenceDraft {
+  private(set) var saved: SpeakerSource
+  var selection: SpeakerSource
+  var edited: Bool { selection != saved }
+  init(source: SpeakerSource = .current) {
+    saved = source
+    selection = source
+  }
+  func apply() {
+    selection.save()
+    saved = .current
+  }
+  func cancel() { selection = saved }
+}
+
 struct ReferencePicker: View {
-  @State private var saved = SpeakerSource.current
-  @State private var draft = SpeakerSource.current
+  @Bindable var editor: ReferenceDraft
+  private var draft: SpeakerSource { editor.selection }
   @State private var devices = [ReferenceDevice]()
   @State private var scanning = false
   @State private var saveFailed = false
+  @State private var expanded = false
   private var device: ReferenceDevice? { devices.first { $0.id == draft.deviceUID } }
   private var valid: Bool {
     draft.isValid && (draft.mode != .device || device?.matches(draft) == true)
@@ -125,6 +138,7 @@ struct ReferencePicker: View {
     Task {
       devices = await Task.detached(priority: .utility) { ReferenceDevice.scan() }.value
       scanning = false
+      if draft.mode == .device && !valid { expanded = true }
     }
   }
   private func channel(
@@ -136,9 +150,9 @@ struct ReferencePicker: View {
       selection: Binding(
         get: { draft[keyPath: key] },
         set: { value in
-          draft[keyPath: key] = value
+          editor.selection[keyPath: key] = value
           let indices = [draft.left, draft.right]
-          draft.channelNames = indices.compactMap {
+          editor.selection.channelNames = indices.compactMap {
             device.channels.indices.contains($0) ? device.channels[$0] : nil
           }
         })
@@ -147,10 +161,32 @@ struct ReferencePicker: View {
       ForEach(device.channels.indices, id: \.self) { i in Text(device.label(i)).tag(i) }
     }
   }
+  private var summary: String {
+    if editor.edited { return "Source changes not applied" }
+    guard editor.saved.mode == .device else { return editor.saved.mode.label }
+    guard let device else {
+      return scanning ? "Looking for devices…" : "Audio interface unavailable"
+    }
+    guard device.matches(editor.saved) else { return "Check the loopback channels" }
+    return "\(device.name) · Channels \(editor.saved.left + 1) and \(editor.saved.right + 1)"
+  }
   var body: some View {
+    DisclosureGroup(isExpanded: $expanded) {
+      controls
+    } label: {
+      VStack(alignment: .leading, spacing: 2) {
+        Text("Sound to remove").font(.headline)
+        Text(summary).font(.callout).fixedSize(horizontal: false, vertical: true)
+          .foregroundStyle(editor.edited || (!scanning && !valid) ? Color.orange : Color.secondary)
+      }
+    }
+    .onChange(of: draft.mode, initial: true) { _, mode in if mode == .device { scan() } }
+    .onChange(of: expanded) { _, open in if open && draft.mode == .device { scan() } }
+  }
+
+  private var controls: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text("Sound to remove").font(.headline)
-      Picker("Playback source", selection: $draft.mode) {
+      Picker("Playback source", selection: $editor.selection.mode) {
         ForEach([SpeakerSource.Mode.mac, .device, .external], id: \.self) { mode in
           Text(mode.label).tag(mode)
         }
@@ -161,10 +197,10 @@ struct ReferencePicker: View {
           selection: Binding(
             get: { draft.deviceUID },
             set: { uid in
-              draft.deviceUID = uid
-              draft.left = -1
-              draft.right = -1
-              draft.channelNames = []
+              editor.selection.deviceUID = uid
+              editor.selection.left = -1
+              editor.selection.right = -1
+              editor.selection.channelNames = []
             })
         ) {
           Text("Choose an audio interface").tag("")
@@ -183,14 +219,18 @@ struct ReferencePicker: View {
         Text(
           "Choose the two loopback channels that carry your speakers. Leave your microphone out of that mix."
         )
-        Toggle("Use loopback only when this device plays Mac audio", isOn: Binding(
-          get: { draft.onlyWhenOutput == true },
-          set: { draft.onlyWhenOutput = $0 ? true : nil }
-        ))
-        Text(draft.onlyWhenOutput == true
-          ? "Switching to another output uses Mac playback until you switch back."
-          : "Keep using this pair even if your Mac plays through another output.")
-          .foregroundStyle(.secondary)
+        Toggle(
+          "Use loopback only when this device plays Mac audio",
+          isOn: Binding(
+            get: { draft.onlyWhenOutput == true },
+            set: { editor.selection.onlyWhenOutput = $0 ? true : nil }
+          ))
+        Text(
+          draft.onlyWhenOutput == true
+            ? "Switching to another output uses Mac playback until you switch back."
+            : "Keep using this pair even if your Mac plays through another output."
+        )
+        .foregroundStyle(.secondary)
         Button(scanning ? "Looking for devices…" : "Refresh devices", action: scan).disabled(
           scanning)
       } else if draft.mode == .external {
@@ -208,15 +248,14 @@ struct ReferencePicker: View {
       if draft.mode != .mac {
         Text("If this source stops, the app tries Mac playback.").foregroundStyle(.secondary)
       }
-      if draft != saved {
+      if editor.edited {
         HStack {
           Button("Apply source") {
-            draft.save()
-            saved = .current
-            saveFailed = saved != draft
+            editor.apply()
+            saveFailed = editor.edited
           }.disabled(!valid)
           Button("Cancel") {
-            draft = saved
+            editor.cancel()
             saveFailed = false
           }
         }
@@ -224,51 +263,41 @@ struct ReferencePicker: View {
       if saveFailed { Text("Couldn’t save the source. Try again.").foregroundStyle(.orange) }
     }
     .font(.callout).fixedSize(horizontal: false, vertical: true)
-    .onChange(of: draft.mode, initial: true) { _, mode in if mode == .device { scan() } }
   }
 }
 
 struct LiveFilter: View {
   @ObservedObject var levels: FilterLevels
-  var apps: [PlaybackApp]
-  var enabled: Bool
-  private func level(_ title: String, _ value: Double?, reduction: Double? = nil) -> some View {
+  let context: FilterContext
+  let sections: SettingsSections
+
+  private func level(_ title: String, _ value: Double, before: Double? = nil, tint: Color = .clear)
+    -> some View
+  {
     VStack(alignment: .leading, spacing: 3) {
       ViewThatFits(in: .horizontal) {
-        HStack(spacing: 6) {
-          Text(title)
-          Spacer(minLength: 2)
-          if let reduction {
-            Text(String(format: "%.1f dB less", reduction)).foregroundStyle(.mint)
-          }
-          if let value { Text(String(format: "%.1f dBFS", value)).foregroundStyle(.secondary) }
+        HStack {
+          Text(title).fixedSize()
+          Spacer(minLength: 4)
+          Text(String(format: "%.1f dBFS", value)).fixedSize()
         }
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 1) {
           Text(title)
-          if let value { Text(String(format: "%.1f dBFS", value)).foregroundStyle(.secondary) }
-          if let reduction {
-            Text(String(format: "%.1f dB less", reduction)).foregroundStyle(.mint)
-          }
+          Text(String(format: "%.1f dBFS", value))
         }
       }.font(.caption.monospacedDigit())
-      let fraction = min(1, max(0, ((value ?? -72) + 72) / 72))
+      // The grey part is the level at this stage. A coloured tail shows the
+      // difference to the previous stage on the same dB scale. — GPT-6.3 Astra
       GeometryReader { bounds in
-        Capsule().fill(.white.opacity(0.12))
-          .overlay(alignment: .leading) {
-            Capsule().fill(reduction == nil ? Color.orange : .mint)
-              .frame(width: bounds.size.width * fraction)
-          }
-      }.frame(height: 5).accessibilityHidden(true)
-    }
-  }
-  static func status(_ state: FilterReading.State) -> String {
-    switch state {
-    case .unavailable: "Playback unavailable"
-    case .waiting: "Waiting for playback"
-    case .idle: "Quiet"
-    case .clear: "No playback matched"
-    case .mixed: "Other sound remains"
-    case .playback: "Only playback matched"
+        let width = bounds.size.width
+        let end = width * min(1, max(0, ((before ?? value) + 72) / 72))
+        let left = width * min(1, max(0, (value + 72) / 72))
+        ZStack(alignment: .leading) {
+          Rectangle().fill(.white.opacity(0.1))
+          Rectangle().fill(tint).frame(width: end)
+          Rectangle().fill(FilterStyle.remaining).frame(width: left)
+        }.clipShape(Capsule())
+      }.frame(height: 6).accessibilityHidden(true)
     }
   }
   var body: some View {
@@ -284,38 +313,27 @@ struct LiveFilter: View {
           GraphButton()
         }
       }
-      if let message = levels.message(enabled: enabled) {
-        Text(message).foregroundStyle(levels.failed ? Color.orange : Color.secondary)
-          .fixedSize(horizontal: false, vertical: true)
+      if let notice = context.notice(levels) {
+        FilterNoticeView(notice: notice, sections: sections)
       } else {
-        ForEach(apps) { app in
+        ForEach(context.apps.filter(\.canReportFilter)) { app in
           if let reading = levels.readings[app.id] {
-            Text(app.name).bold()
-            Text(Self.status(reading.state) + (reading.delayMs.map { " · \($0) ms delay" } ?? ""))
-            if reading.state.isMeasured {
-              if reading.otherOutput == true {
-                Text("Using Mac playback. This interface isn’t the current output.")
-                  .foregroundStyle(.secondary)
-              } else if reading.requested != reading.source {
-                Text(
-                  "Using \(reading.source.label) while \(reading.requested.label) is unavailable."
-                )
-                .foregroundStyle(.orange)
-              } else {
-                Text(reading.source.label).foregroundStyle(.secondary)
-              }
-              if let reference = reading.reference {
-                level("Playback source", reference)
-              }
-              level("Microphone", reading.input)
-              level("After playback", reading.afterPlayback, reduction: reading.playbackReduction)
-              level("After noise", reading.output, reduction: reading.noiseReduction)
+            FilterSummary(name: app.name, reading: reading)
+            if let input = reading.input, let after = reading.afterPlayback,
+              let output = reading.output
+            {
+              level("Microphone", input)
+              level("After removing speaker sound", after, before: input, tint: FilterStyle.speaker)
+              level("After removing steady noise", output, before: after, tint: FilterStyle.noise)
+              Text("Grey shows the level left at each step. Colour shows what was removed.")
+                .font(.caption).foregroundStyle(.secondary)
             }
+            FilterSource(reading: reading)
+            if let reference = reading.reference { level("Playback source", reference) }
           }
         }
       }
-      Text("These levels show what each app uses. Your microphone and calls stay the same.")
-        .font(.caption).foregroundStyle(.secondary)
+      Text(FilterStyle.scope).font(.caption).foregroundStyle(.secondary)
     }.font(.callout).fixedSize(horizontal: false, vertical: true)
   }
 }
