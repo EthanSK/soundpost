@@ -25,6 +25,10 @@ Resize the main window from any edge or corner. Use the **−** and **+** button
 
 Choose **Mic** to see the microphone level, what remains after matching playback, and what remains after reducing steady noise. Each reduction is measured against the previous stage. Compatible apps send numbers only.
 
+Click **Open graph** in the sidebar or under **Mic** to see the last 30 seconds of measurements for each reporting app. Mint bars show playback removed and amber bars show steady noise removed. A dot at 0 dB means nothing was removed. A gap means there was no measurement. If the graph is waiting for levels, check that **Microphone** and **Filter Mac audio** are on in Lights Action and that lighting is running.
+
+Click any section heading to fold or unfold it. The sidebar has **Collapse all** and **Expand all**. Choosing a section opens it and scrolls to it. In a narrow window, use **Sections** at the top. Folding sections leaves your settings and audio alone.
+
 The **Playback source** meter shows the sound being compared. A moving meter with 0 dB removed means the microphone filter found no matching sound to remove. You can set loopback to follow one output. When you switch to other speakers, the app uses Mac playback until you switch back.
 
 Under **Sound to remove**, choose Mac playback, an interface’s stereo loopback channels, or a [trusted local app or script](PROTOCOL.md#speaker-audio). Use a speaker mix without your microphone. Click **Apply source**. The filter tries Mac playback if the selected source stops. Voice commands still use a specific app’s sound.

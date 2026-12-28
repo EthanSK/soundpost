@@ -8,7 +8,23 @@ import SwiftUI
 @MainActor final class FilterLevels: ObservableObject {
   @Published private(set) var readings = [String: FilterReading]()
   @Published private(set) var failed = false
-  init(initial: [String: FilterReading] = [:]) { readings = initial }
+  private(set) var history = [String: FilterHistory]()
+  init(initial: [String: FilterReading] = [:]) { receive(initial) }
+
+  func receive(_ snapshot: [String: FilterReading], now: Double = ProcessInfo.processInfo.systemUptime) {
+    let fresh = snapshot.filter { $0.value.isFresh(at: now) }
+    history = history.filter { fresh[$0.key] != nil }
+    for (id, reading) in fresh { history[id, default: FilterHistory()].append(reading, now: now) }
+    readings = fresh
+  }
+
+  func message(enabled: Bool) -> String? {
+    if !enabled { return "Allow app connections in App Access to see live levels." }
+    if failed { return "Can’t receive live levels." }
+    guard readings.isEmpty else { return nil }
+    return "Waiting for an app to report microphone levels. In Lights Action, turn on Microphone and Filter Mac audio. If lighting is paused, click Resume."
+  }
+
   private var receiver: FilterReadingReceiver?
   private var permitted = Set<String>()
   private var generation = 0
@@ -22,7 +38,7 @@ import SwiftUI
     receiver?.stop()
     receiver = nil
     failed = false
-    readings = [:]
+    receive([:])
     guard !allowed.isEmpty else { return }
     do {
       receiver = try FilterReadingReceiver(
@@ -30,7 +46,7 @@ import SwiftUI
         changed: { [weak self] snapshot in
           DispatchQueue.main.async {
             guard let self, current == self.generation else { return }
-            self.readings = snapshot.filter { $0.value.isFresh() }
+            self.receive(snapshot)
           }
         })
     } catch { failed = true }
@@ -257,13 +273,20 @@ struct LiveFilter: View {
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Label("Live microphone levels", systemImage: "waveform").font(.headline)
-      if !enabled {
-        Text("Allow app connections to see live levels.")
-      } else if levels.failed {
-        Text("Can’t receive live levels.").foregroundStyle(.orange)
-      } else if levels.readings.isEmpty {
-        Text("Waiting for an app to report microphone levels.").foregroundStyle(.secondary)
+      ViewThatFits(in: .horizontal) {
+        HStack {
+          Label("Live microphone levels", systemImage: "waveform").font(.headline).fixedSize()
+          Spacer()
+          GraphButton().fixedSize()
+        }
+        VStack(alignment: .leading, spacing: 6) {
+          Label("Live microphone levels", systemImage: "waveform").font(.headline)
+          GraphButton()
+        }
+      }
+      if let message = levels.message(enabled: enabled) {
+        Text(message).foregroundStyle(levels.failed ? Color.orange : Color.secondary)
+          .fixedSize(horizontal: false, vertical: true)
       } else {
         ForEach(apps) { app in
           if let reading = levels.readings[app.id] {

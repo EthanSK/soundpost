@@ -5,6 +5,7 @@ import SwiftUI
 /// controls revealed below outside the button so using one never folds the group.
 /// Found and fixed by GPT-6.3 Astra with Claude Opus 5.6.
 struct DisclosureHeading: DisclosureGroupStyle {
+  var inset: CGFloat = 0
   func makeBody(configuration: Configuration) -> some View {
     VStack(alignment: .leading, spacing: 6) {
       Button {
@@ -18,6 +19,8 @@ struct DisclosureHeading: DisclosureGroupStyle {
           configuration.label
         }
         .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+        .padding(.horizontal, inset)
+        .padding(.vertical, inset == 0 ? 0 : 6)
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)

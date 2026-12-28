@@ -16,6 +16,12 @@ import SwiftUI
     .windowResizability(.automatic)
     .windowBackgroundDragBehavior(.enabled)
     .commands { ZoomCommands() }
+    Window("Microphone reduction", id: GraphButton.windowID) {
+      FilterGraphWindow(model: coordinator)
+    }
+    .defaultLaunchBehavior(.suppressed)
+    .defaultSize(width: 650, height: 460)
+    .windowResizability(.contentMinSize)
     MenuBarExtra("Soundpost", systemImage: "waveform.path") {
       Panel(model: coordinator)
     }.menuBarExtraStyle(.window)
@@ -28,6 +34,7 @@ import SwiftUI
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+  let sections = SettingsSections()
   let levels = FilterLevels()
   lazy var filterCheck = FilterCheck(
     defaults: .standard,

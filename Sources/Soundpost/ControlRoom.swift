@@ -8,6 +8,7 @@ struct ControlRoom: View {
   private let amber = Color(red: 1, green: 0.72, blue: 0.39)
 
   @AppStorage(Zoom.key) private var percent = 100
+  @State private var destination: SettingsSection?
   @GestureState private var magnification: CGFloat = 1
   private var scale: CGFloat {
     CGFloat(Zoom.limit(Int((CGFloat(Zoom.limit(percent)) * magnification).rounded()))) / 100
@@ -32,40 +33,17 @@ struct ControlRoom: View {
         Spacer(minLength: 2)
         ZoomControls()
       }.padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 12)
-      ScrollViewReader { proxy in
-        HStack(spacing: 12) {
-          Button("Spotify") { proxy.scrollTo("Spotify", anchor: .top) }.help(
-            "Jump to Spotify settings.")
-          Button("Sources") { proxy.scrollTo("Audio Sources", anchor: .top) }.help(
-            "Jump to audio sources and meters.")
-          Button("App Access (\(model.report.apps.count))") {
-            proxy.scrollTo("App Access", anchor: .top)
+      GeometryReader { bounds in
+        let compact = bounds.size.width < 620 || bounds.size.width / scale < 500
+        let navigation = SettingsNavigation(
+          sections: model.sections, appCount: model.report.apps.count, compact: compact
+        ) { destination = $0 }
+        VStack(spacing: 0) {
+          if compact { navigation }
+          HStack(spacing: 0) {
+            if !compact { navigation }
+            scrollArea
           }
-          .help("Review connections, requests and permissions.")
-          Button("Mic") { proxy.scrollTo("Filter Mac audio", anchor: .top) }.help("Show microphone levels and filtering.")
-          Button("Chimes") { proxy.scrollTo("Short sounds", anchor: .top) }.help(
-            "Jump to short sound notifications.")
-        }.font(.callout).buttonStyle(.plain).foregroundStyle(amber)
-          .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(
-            .bottom, 6)
-        GeometryReader { window in
-          let narrow = window.size.width / scale < 420
-          ScrollView {
-            ZoomLayout(scale: scale) {
-              settings(narrow: narrow)
-                .frame(maxWidth: 880)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, narrow ? 10 : 22).padding(.vertical, 8)
-                .scaleEffect(scale, anchor: .topLeading)
-            }
-          }
-          .simultaneousGesture(
-            MagnifyGesture()
-              .updating($magnification) { value, state, _ in state = value.magnification }
-              .onEnded { value in
-                percent = Zoom.limit(
-                  Int((CGFloat(Zoom.limit(percent)) * value.magnification).rounded()))
-              })
         }
       }
     }.toggleStyle(.switch).tint(amber)
@@ -101,31 +79,63 @@ struct ControlRoom: View {
       }.preferredColorScheme(.dark)
   }
 
+  private var scrollArea: some View {
+    GeometryReader { window in
+      let narrow = window.size.width / scale < 420
+      // Limit navigation to the settings list, never the sidebar’s own
+      // scroll view. Each click is a new request, even if the same panel
+      // was just collapsed and the list shrank. — GPT-6.3 Astra
+      ScrollViewReader { proxy in
+        ScrollView {
+          ZoomLayout(scale: scale) {
+            settings(narrow: narrow)
+              .frame(maxWidth: 880)
+              .frame(maxWidth: .infinity)
+              .padding(.horizontal, narrow ? 10 : 22).padding(.vertical, 8)
+              .scaleEffect(scale, anchor: .topLeading)
+          }
+        }
+        .onChange(of: destination) { _, target in
+          guard let target else { return }
+          destination = nil
+          proxy.scrollTo(target, anchor: .top)
+        }
+      }
+      .simultaneousGesture(
+        MagnifyGesture()
+          .updating($magnification) { value, state, _ in state = value.magnification }
+          .onEnded { value in
+            percent = Zoom.limit(
+              Int((CGFloat(Zoom.limit(percent)) * value.magnification).rounded()))
+          })
+    }
+  }
+
   private func settings(narrow: Bool) -> some View {
     VStack(alignment: .leading, spacing: 16) {
       ConnectionNotice(model: model)
-      section("Spotify", "music.note", narrow) {
+      section(.spotify, narrow) {
         ReplyControls(model: model)
       }
-      section("Audio Sources", "waveform", narrow) {
+      section(.sources, narrow) {
         SourceList(model: model)
       }
-      section("Filter Mac audio", "mic", narrow) {
+      section(.mic, narrow) {
         LiveFilter(levels: model.levels, apps: model.report.apps, enabled: model.running && model.choice.apps)
         Divider()
-        ReferencePicker()
+        ReferencePicker().disabled(!model.editable)
         Divider()
-        MicrophoneControls(check: model.filterCheck)
+        MicrophoneControls(check: model.filterCheck).disabled(!model.editable)
         FilterCheckView(check: model.filterCheck)
       }
-      section("App Access", "app.connected.to.app.below.fill", narrow) {
+      section(.access, narrow) {
         ConnectionControls(model: model)
         if !model.report.apps.isEmpty {
           Divider()
           AppPermissions(model: model)
         }
       }
-      section("Short sounds", "bell", narrow) {
+      section(.chimes, narrow) {
         HintSettings(model: model)
       }
       ViewThatFits(in: .horizontal) {
@@ -145,17 +155,11 @@ struct ControlRoom: View {
   }
 
   private func section<Content: View>(
-    _ title: String, _ symbol: String, _ narrow: Bool,
-    @ViewBuilder content: () -> Content
+    _ section: SettingsSection, _ narrow: Bool, @ViewBuilder content: () -> Content
   ) -> some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Label(title, systemImage: symbol).foregroundStyle(amber).font(.headline)
-        .accessibilityAddTraits(.isHeader)
-      content().disabled(!model.editable)
-    }
-    .frame(maxWidth: .infinity, alignment: .leading).padding(narrow ? 10 : 16)
-    .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 15))
-    .overlay(RoundedRectangle(cornerRadius: 15).stroke(.white.opacity(0.09))).id(title)
+    SettingsCard(section: section, expanded: model.sections.binding(section), narrow: narrow) {
+      content().disabled(section != .mic && !model.editable)
+    }.id(section)
   }
 }
 
