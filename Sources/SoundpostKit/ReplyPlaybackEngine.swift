@@ -452,6 +452,10 @@ public class ReplyPlaybackEngine {
   private var verified = [AudioSource: [AudioOwner]]()
   private func promote(_ key: AudioSource, _ reason: String) {
     guard let tap = taps[key], tap.output == nil, tap.heard else { return }
+    if key == .music, keepsSpotify, delays[key] == nil,
+       !duck.zeroDelay, let started = began[key],
+       !apps.canPromote(tapAge: ProcessInfo.processInfo.systemUptime - started,
+                        scanPeriod: Self.scanPeriod) { return }
     verified[key] = tap.owners
     remove(key, reason)
     nextScan = 0
@@ -466,7 +470,8 @@ public class ReplyPlaybackEngine {
     if switching && bypass[key] == nil && verified.removeValue(forKey: key) != owners {
       return try SourceTap(key, owners, spotifyCheck: probe, metering: key != .replies || call)
     }
-    if key == .music && ms == 0 && !probe && apps.begin(at: ProcessInfo.processInfo.systemUptime) {
+    if key == .music && ms == 0 && !probe && bypass[key] == nil
+      && apps.begin(at: ProcessInfo.processInfo.systemUptime, launch: key.app?.launchDate) {
       do { return try SourceTap(key, owners, ducking: true) } catch SourceTap.CaptureError.changed {
         throw SourceTap.CaptureError.changed
       } catch DelayOutput.Fault.route { apps.fail("route") } catch DelayOutput.Fault.format {
@@ -686,6 +691,10 @@ public class ReplyPlaybackEngine {
           recoverDuckRoute(owners, call: call, now: now)
           if delays[.music] == nil {
             apps.settle(DuckRouteRecovery.Route.current(music: owners), at: now)
+            if !check && !duck.zeroDelay && bypass[key] == nil {
+              apps.checkRestart(at: now, launch: key.app?.launchDate,
+                                route: DuckRouteRecovery.Route.current(music: owners))
+            }
           }
           apps.playing(!owners.isEmpty, at: now)
         }

@@ -202,7 +202,7 @@ import Security
         for time in [1.0, 2, 3] { expect(apps.begin(at: time)) }
         expect(!apps.begin(at: 4) && apps.fault == "unstable" && !apps.keeps, "Three handoffs in 30 seconds")
         apps.newRoute()
-        expect(apps.keeps && !apps.begin(at: 50) && apps.fault == "unstable", "A new speaker never clears the limit")
+        expect(!apps.keeps && !apps.begin(at: 50) && apps.fault == "unstable", "A new speaker never clears the limit")
         apps.playing(false, at: 60)
         apps.playing(true, at: 90)
         apps.newRoute()

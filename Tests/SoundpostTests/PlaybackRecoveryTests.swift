@@ -5,6 +5,60 @@ import XCTest
 @testable import SoundpostKit
 
 final class PlaybackRecoveryTests: XCTestCase {
+  func testShortLivedReplacementTapsDoNotSpendTheGongBudget() {
+    var apps = AppPlayback()
+    apps.want(true, at: 0)
+    apps.sound()
+    XCTAssertTrue(apps.canPromote(tapAge: 0, scanPeriod: 0.45))
+    XCTAssertTrue(apps.begin(at: 1))
+    for age in [0.12, 0.4, 0.6, 0.89] {
+      XCTAssertFalse(apps.canPromote(tapAge: age, scanPeriod: 0.45))
+    }
+    XCTAssertTrue(apps.canPromote(tapAge: 0.91, scanPeriod: 0.45))
+    XCTAssertTrue(apps.begin(at: 2))
+    XCTAssertTrue(apps.begin(at: 3))
+    XCTAssertFalse(apps.begin(at: 4))
+    XCTAssertFalse(apps.canPromote(tapAge: 100, scanPeriod: 0.45))
+  }
+
+  func testOnlyANewSpotifySessionOnAStableRouteCanRecoverGongDips() {
+    let launch = Date(timeIntervalSince1970: 1000)
+    let next = launch.addingTimeInterval(1)
+    let route = DuckRouteRecovery.Route(
+      stream: PlaybackStream(device: 1, uid: "output", stream: 2, pair: .stereo), rate: 48000,
+      music: [AudioOwner(id: 3, pid: 4, name: "Player", running: true)], reply: nil)
+    var apps = AppPlayback()
+    apps.want(true, at: 0)
+    apps.sound()
+    for time in 1...4 { XCTAssertEqual(apps.begin(at: Double(time), launch: launch), time < 4) }
+    apps.checkRestart(at: 30, launch: next, route: route)
+    apps.checkRestart(at: 31, launch: next, route: route)
+    XCTAssertEqual(apps.fault, "unstable")
+    apps.playing(false, at: 32)
+    apps.playing(true, at: 90)
+    for n in 0...200 {
+      let now = 90 + 0.5 * Double(n)
+      apps.newRoute()
+      apps.checkRestart(at: now, launch: n % 2 == 0 ? nil : launch, route: route)
+      XCTAssertFalse(apps.begin(at: now))
+    }
+    apps.checkRestart(at: 200, launch: next, route: route)
+    apps.checkRestart(at: 200.4, launch: next, route: nil)
+    apps.checkRestart(at: 200.8, launch: next, route: route)
+    XCTAssertFalse(apps.keeps)
+    apps.checkRestart(at: 201.2, launch: next, route: route)
+    XCTAssertTrue(apps.keeps)
+    XCTAssertFalse(apps.begin(at: 202), "Old audio must not prove the new session is audible")
+    apps.sound()
+    for time in 203...206 { XCTAssertEqual(apps.begin(at: Double(time), launch: next), time < 206) }
+    apps.checkRestart(at: 300, launch: next, route: route)
+    apps.checkRestart(at: 300.4, launch: next, route: route)
+    XCTAssertEqual(apps.fault, "unstable")
+    apps.want(false, at: 301)
+    apps.checkRestart(at: 400, launch: next.addingTimeInterval(1), route: route)
+    XCTAssertFalse(apps.keeps)
+  }
+
   func testDelayResizeKeepsDirectPlaybackAfterFailure() throws {
     let engine = ReplyPlaybackEngine()
     let player = try XCTUnwrap(AudioSource(player: "org.example.test"))

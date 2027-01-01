@@ -23,6 +23,8 @@ The runtime verifies the kernel's peer identity and signing requirement. Scripts
 
 During a slow meter scan a mix event can contain only `v`, `id`, `event: "mix"` and `heartbeat: true`. This means the connection is still open. Let previous measurements expire normally. A heartbeat carries no audio, levels, playback progress or evidence of a call.
 
+For app dips, a status of `unavailable` with reason `unstable` means Soundpost left Spotify playing directly after repeated attempts to switch playback. A pause or speaker change keeps this protection in place. Soundpost can try again after a fresh Spotify launch, at least 30 seconds after the stop, once the output is stable. Turning off all requests for app dips and deliberately enabling them again also starts a fresh attempt. A missed dip is never replayed.
+
 A mix may request spotifyDelay and spotifyDelayMs (1–2400), codexDelay and codexDelayMs (20–1000), codexBoostDb (0–12) and codexBoostAlways (also outside calls). Effects require the corresponding source. Request up to 20 player bundle IDs. Identical mixes can coexist. Different mixes return busy until the incompatible request ends. Use levels for independent subscriptions. No client has priority. No hook accepts arbitrary code, audio data, file paths or process IDs.
 
 ## Handling failure

@@ -204,12 +204,13 @@ struct DuckRouteRecovery {
 }
 
 struct SpotifyHandoffs {
+  static let window: Double = 30
   private var recent = [Double]()
   private(set) var blocked = false
   private(set) var attempts = 0
   mutating func begin(at time: Double) -> Bool {
     guard !blocked else { return false }
-    recent.removeAll { time - $0 >= 30 }
+    recent.removeAll { time - $0 >= Self.window }
     guard recent.count < 3 else {
       blocked = true
       return false
@@ -261,25 +262,57 @@ struct AppPlayback {
   private var handoffs = SpotifyHandoffs()
   private var recovery = DuckRouteRecovery()
   private var stopped: Double?
+  private var blockedSession: (launch: Date, time: Double)?
+  private var restartCheck = DuckRouteRecovery()
   var keeps: Bool { wanted && fault == nil }
   mutating func want(_ value: Bool, at now: Double) {
     guard value != wanted else { return }
     wanted = value
     handoffs = SpotifyHandoffs()
+    blockedSession = nil
+    stopped = nil
     newRoute()
     releaseAt = value ? nil : now + PlaybackGain.recoverySeconds + 0.04
   }
   mutating func newRoute() {
-    fault = nil
+    // Changing speakers must not give an unstable player another attempt.
+    fault = handoffs.blocked ? "unstable" : nil
     recovery = DuckRouteRecovery()
+    restartCheck = DuckRouteRecovery()
   }
   mutating func fail(_ reason: String) { if wanted { fault = reason } }
   mutating func sound() { heard = true }
-  mutating func begin(at now: Double) -> Bool {
+  // A quick pause, skip or output switch can replace the Spotify process
+  // that supplies audio several times. Keep measuring the new tap without
+  // moving playback until it survives two scans. The first start stays fast.
+  func canPromote(tapAge: Double, scanPeriod: Double) -> Bool {
+    !handoffs.blocked && (handoffs.attempts == 0 || tapAge >= 2 * scanPeriod)
+  }
+  mutating func begin(at now: Double, launch: @autoclosure () -> Date? = nil) -> Bool {
     guard keeps && heard else { return false }
     if handoffs.begin(at: now) { return true }
     fault = "unstable"
+    if let date = launch() { blockedSession = (date, now) }
     return false
+  }
+  // Do not leave gong dips disabled across Spotify launches. Only a new
+  // app instance, a full quiet period for handoffs and a verified stable
+  // route can rearm the feature. Never retry or replay a missed gong.
+  mutating func checkRestart(
+    at now: Double, launch: @autoclosure () -> Date?,
+    route: @autoclosure () -> DuckRouteRecovery.Route?
+  ) {
+    guard wanted, fault == "unstable", let blockedSession,
+      now - blockedSession.time >= SpotifyHandoffs.window else { return }
+    guard let date = launch(), date > blockedSession.launch else {
+      restartCheck = DuckRouteRecovery()
+      return
+    }
+    guard restartCheck.ready(route(), now: now) else { return }
+    self.blockedSession = nil
+    handoffs = SpotifyHandoffs()
+    heard = false
+    newRoute()
   }
   mutating func playing(_ running: Bool, at now: Double) {
     if !running {
