@@ -15,6 +15,7 @@ import SwiftUI
     _ snapshot: [String: FilterReading], now: Double = ProcessInfo.processInfo.systemUptime
   ) {
     let fresh = snapshot.filter { $0.value.isFresh(at: now) }
+    guard fresh != readings else { return }
     history = history.filter { fresh[$0.key] != nil }
     for (id, reading) in fresh { history[id, default: FilterHistory()].append(reading, now: now) }
     readings = fresh

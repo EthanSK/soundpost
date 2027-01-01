@@ -143,7 +143,7 @@ private struct ReductionPlot: View {
 // Use the same time scale for “what it’s reducing it by” and what got
 // through. One column per measured interval, never a line across a gap.
 // These are levels before the app decides to light up. — GPT-6.3 Astra
-private struct FilterTimeline: View {
+struct FilterTimeline: View {
   enum Kind { case removed, levels }
   let points: [FilterReading]
   let end: Double
@@ -166,36 +166,54 @@ private struct FilterTimeline: View {
     }
   }
 
+  // One vector per colour instead of hundreds of SwiftUI marks each tick.
+  // Keep real time gaps, including zero-reduction dots. — GPT-6.3 Astra
+  struct Column {
+    let start, finish, base, height, top: Double
+  }
+
+  func columns(base: Double) -> [Column] {
+    points.compactMap { point in
+      let finish = point.at - end
+      let start = finish - FilterReading.interval
+      switch kind {
+      case .removed:
+        guard let speaker = point.playbackReduction, let noise = point.noiseReduction else {
+          return nil
+        }
+        return Column(start: start, finish: finish, base: 0, height: speaker, top: speaker + noise)
+      case .levels:
+        guard let input = point.input, let output = point.output else { return nil }
+        return Column(start: start, finish: finish, base: base, height: output, top: input)
+      }
+    }
+  }
+
   private func timeline(ticks: [Double]) -> some View {
     let range = bounds
-    return Chart(points, id: \.at) { point in
-      let seconds = point.at - end
-      if kind == .removed, let first = point.playbackReduction, let second = point.noiseReduction {
-        RectangleMark(
-          xStart: .value("Start", seconds - FilterReading.interval),
-          xEnd: .value("End", seconds), yStart: .value("Base", 0.0),
-          yEnd: .value("Speakers", first)
+    let data = columns(base: range.lowerBound)
+    return Chart {
+      if kind == .removed {
+        RectanglePlot(
+          data, xStart: .value("Start", \.start), xEnd: .value("End", \.finish),
+          yStart: .value("Base", \.base), yEnd: .value("Speakers", \.height)
         ).foregroundStyle(FilterStyle.speaker)
-        RectangleMark(
-          xStart: .value("Start", seconds - FilterReading.interval),
-          xEnd: .value("End", seconds), yStart: .value("Speakers", first),
-          yEnd: .value("Total", first + second)
+        RectanglePlot(
+          data, xStart: .value("Start", \.start), xEnd: .value("End", \.finish),
+          yStart: .value("Speakers", \.height), yEnd: .value("Total", \.top)
         ).foregroundStyle(FilterStyle.noise)
-        if first + second == 0 {
-          PointMark(x: .value("Time", seconds), y: .value("Reduction", 0.0))
-            .symbolSize(15).foregroundStyle(Color.white.opacity(0.8))
-        }
-      } else if let input = point.input, let output = point.output {
-        RectangleMark(
-          xStart: .value("Start", seconds - FilterReading.interval),
-          xEnd: .value("End", seconds), yStart: .value("Base", range.lowerBound),
-          yEnd: .value("After filtering", output)
+        PointPlot(
+          data.filter { $0.top == 0 }, x: .value("Time", \.finish), y: .value("Reduction", \.base)
+        ).symbolSize(15).foregroundStyle(Color.white.opacity(0.8))
+      } else {
+        RectanglePlot(
+          data, xStart: .value("Start", \.start), xEnd: .value("End", \.finish),
+          yStart: .value("Base", \.base), yEnd: .value("After filtering", \.height)
         ).foregroundStyle(FilterStyle.remaining.opacity(0.8))
-        RuleMark(
-          xStart: .value("Start", seconds - FilterReading.interval),
-          xEnd: .value("End", seconds), y: .value("Microphone", input)
-        )
-        .lineStyle(StrokeStyle(lineWidth: 2)).foregroundStyle(.white)
+        RulePlot(
+          data, xStart: .value("Start", \.start), xEnd: .value("End", \.finish),
+          y: .value("Microphone", \.top)
+        ).lineStyle(StrokeStyle(lineWidth: 2)).foregroundStyle(.white)
       }
     }
     .chartXScale(
